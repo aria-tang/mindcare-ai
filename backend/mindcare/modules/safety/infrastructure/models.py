@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Index, Numeric, String
+from sqlalchemy import ForeignKey, Index, Numeric, String
 from sqlalchemy.dialects.mysql import BIGINT, CHAR, DATETIME, JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -24,12 +24,20 @@ class SafetyAssessment(IdMixin, TimestampMixin, Base):
     )
 
     user_id: Mapped[int | None] = mapped_column(
-        BIGINT(unsigned=True), nullable=True
+        BIGINT(unsigned=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
     )
     conversation_id: Mapped[int | None] = mapped_column(
-        BIGINT(unsigned=True), nullable=True
+        BIGINT(unsigned=True),
+        ForeignKey("conversations.id", ondelete="SET NULL"),
+        nullable=True,
     )
-    message_id: Mapped[int | None] = mapped_column(BIGINT(unsigned=True), nullable=True)
+    message_id: Mapped[int | None] = mapped_column(
+        BIGINT(unsigned=True),
+        ForeignKey("messages.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     source_type: Mapped[str] = mapped_column(String(30), nullable=False)
     policy_version: Mapped[str] = mapped_column(String(64), nullable=False)
     assessment_result: Mapped[str] = mapped_column(String(24), nullable=False)
