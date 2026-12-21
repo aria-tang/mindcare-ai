@@ -41,7 +41,6 @@ from mindcare.modules.conversation.domain.enums import (
 from mindcare.modules.conversation.infrastructure.models import (
     AgentExecution,
     Message,
-    MessageSource,
 )
 from mindcare.modules.safety.application import responses as safety_responses
 from mindcare.modules.safety.application.service import (

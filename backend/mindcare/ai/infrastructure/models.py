@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Index, Integer, String
-from sqlalchemy.dialects.mysql import BIGINT, CHAR, DATETIME, func
+from sqlalchemy import Index, Integer, String, func
+from sqlalchemy.dialects.mysql import BIGINT, CHAR, DATETIME
 from sqlalchemy.orm import Mapped, mapped_column
 
 from mindcare.infrastructure.db.base import Base, IdMixin

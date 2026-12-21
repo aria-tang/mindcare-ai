@@ -71,11 +71,12 @@ def _load_registry() -> None:
 _load_registry()
 
 
-def get_prompt(code: PromptCode) -> PromptTemplate:
+def get_prompt(code: PromptCode | str) -> PromptTemplate:
+    key = code.value if isinstance(code, PromptCode) else str(code)
     try:
-        return _REGISTRY[code.value]
+        return _REGISTRY[key]
     except KeyError as exc:
-        raise KeyError(f"未注册的 Prompt: {code.value}") from exc
+        raise KeyError(f"未注册的 Prompt: {key}") from exc
 
 
 def list_prompts() -> tuple[PromptTemplate, ...]:

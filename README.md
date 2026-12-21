@@ -93,8 +93,30 @@ SSE 事件：`message_start` / `content_delta` / `citation` / `safety_notice` / 
 每个事件带 `event_id`、`sequence`、`execution_id`，`id:` 行与 `sequence` 一致。
 事件先落库再推送，因此任何时刻断开都能按序列重放（ADR-011）。
 
-注意：回复生成器当前为占位实现（`model_provider=stub`），未接入真实大模型；
-`token_output` 为字符数估算；`citation` 目前不会产生（ADR-012）。
+注意：`citation` 目前不会产生；回复由 Model Gateway 的本地 stub 适配器生成，
+未接入真实大模型（ADR-019）。
+
+## 模型网关与 Safety（Step 7 / 阶段 5）
+
+- 业务模块只调用 `mindcare.ai.gateway.ModelGateway`；Provider 登记在
+  `backend/mindcare/ai/providers/`，当前仅 `stub`（无网络、确定性输出）。
+  配置项：`MODEL_PROVIDER` / `MODEL_PROFILE` / `MODEL_NAME` / `MODEL_VERSION` /
+  `MODEL_TIMEOUT_SECONDS` / `MODEL_MAX_ATTEMPTS` / `MODEL_RETRY_BACKOFF_SECONDS`。
+- 超时、有限重试（仅超时/限流/不可用）、错误分类由 Gateway 统一处理；
+  未登记 Provider 直接落 `model_configuration_error`，不静默降级。
+- Prompt 模板在 `backend/mindcare/ai/prompts/*.md`，版本写在文件头；
+  当前系统模板为 `SYSTEM_BASE@2026.12.1`，版本号写入消息与调用日志。
+- 每次模型调用（含失败）写 `model_call_logs`：Provider、模型版本、Prompt 版本、
+  Token、延迟、尝试次数、错误码；不存 Prompt 正文与用户消息。
+- Safety 输入检查在请求线程内同步执行：检查异常返回 **503 `safety_unavailable`**
+  （`retryable=true`），不产生消息、不消耗幂等键。
+- 输入命中 S3/S4：跳过模型，返回静态危机支持文案 + `safety_notice(category=crisis_support)`；
+  输出命中诊断/用药/疗效承诺/虚假救援话术：整段替换为安全说明 +
+  `safety_notice(category=output_restricted)`；输出复审在推送任何 `content_delta` 前完成。
+- 评估写入 `safety_assessments`（来源、策略版本、决策、等级、规则编码），
+  不存原始敏感文本；策略版本为 `safety-policy-2026.12-v0`（draft，待专业评审）。
+- 当前限制：输出先完整生成再分片推送（无 token 级流式）；上下文窗口裁剪、
+  embedding/rerank、地区化危机资源与人工升级留待后续阶段（ADR-019 / ADR-020）。
 
 ## Worker 异步执行（ADR-015 / ADR-016 / ADR-017）
 
@@ -162,7 +184,9 @@ uv run celery -A apps.worker.main:celery_app beat -l info
 | ADR-016 | 集中发号：Redis 原子自增 + MySQL 最大序号兜底播种（7 天 TTL） | 已接受 |
 | ADR-017 | 过期清理走 `maintenance` 队列：pending 上传意图软删除 + 幂等键按 TTL 物理删除，beat 每小时 | 已接受（开发期） |
 | ADR-018 | Step 6 收尾：会话详情/改名/软删除（连带取消执行）、取消执行、执行状态查询、上传意图幂等 | 已接受（开发期） |
+| ADR-019 | Model Gateway 统一入口：Provider 协议 + 本地 stub + Prompt 版本 + 超时/重试/调用日志 | 已接受（开发期） |
+| ADR-020 | Safety 基础链路：规则基线 v0、静态危机回复、输出先审后发、检查失败关闭 | 已接受（待专业评审） |
 
 详见 `docs/adr/0001-dev-infra-baseline.md`、`docs/adr/0002-public-id-and-step5-alignment.md`、
-`docs/adr/0003-step6-conversation-sse.md`、`docs/adr/0004-worker-async-and-sequences.md`
-与 `docs/adr/0005-maintenance-cleanup.md`。
+`docs/adr/0003-step6-conversation-sse.md`、`docs/adr/0004-worker-async-and-sequences.md`、
+`docs/adr/0005-maintenance-cleanup.md` 与 `docs/adr/0006-model-gateway-and-safety.md`。

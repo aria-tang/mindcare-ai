@@ -79,7 +79,7 @@ class ModelCallError(RuntimeError):
         super().__init__(self.code)
 
 
-def build_gateway(settings: Settings | None = None) -> "ModelGateway":
+def build_gateway(settings: Settings | None = None) -> ModelGateway:
     """按配置组装 Gateway；配置错误直接抛错（不静默降级）。"""
     current = settings or get_settings()
     provider_cls = PROVIDERS.get(current.model_provider)
