@@ -42,6 +42,7 @@ from mindcare.modules.conversation.infrastructure.models import (
     AgentExecution,
     Message,
 )
+from mindcare.modules.memory.application import service as memory_service
 from mindcare.modules.safety.application import responses as safety_responses
 from mindcare.modules.safety.application.service import (
     SafetyUnavailableError,
@@ -196,12 +197,12 @@ def _run_model_turn(
 
     try:
         gateway = build_gateway(settings)
-        request = ChatRequest(
-            messages=(
-                ChatMessage(role="system", content=prompt.text),
-                ChatMessage(role="user", content=user_text),
-            )
-        )
+        memory_block = _memory_context_block(session, execution, user_text)
+        messages = [ChatMessage(role="system", content=prompt.text)]
+        if memory_block:
+            messages.append(ChatMessage(role="system", content=memory_block))
+        messages.append(ChatMessage(role="user", content=user_text))
+        request = ChatRequest(messages=tuple(messages))
         response = gateway.chat(request, prompt=prompt)
     except ModelConfigurationError:
         return _fail(
@@ -264,8 +265,79 @@ def _run_model_turn(
         token_output=response.result.usage.output_tokens,
         latency_ms=response.record.latency_ms,
     )
+    _post_turn_memory(
+        user_id=execution.user_id,
+        conversation_id=execution.conversation_id,
+        message_id=execution.input_message_id,
+        text=user_text,
+        trace_id=execution.trace_id,
+    )
     log.info("chat.execution_succeeded", execution_id=execution_public_id, mode="model")
     return ExecutionStatus.SUCCEEDED.value
+
+
+# ------------------------------------------------------------------ 记忆
+
+
+def _memory_context_block(
+    session: Session, execution: AgentExecution, user_text: str
+) -> str | None:
+    """检索已授权记忆；检索失败不阻断一般对话，也不得假装记得用户历史。"""
+    try:
+        memories = memory_service.retrieve_for_turn(
+            session,
+            user_id=execution.user_id,
+            query=user_text,
+            conversation_id=execution.conversation_id,
+            trace_id=execution.trace_id,
+        )
+    except Exception as exc:  # noqa: BLE001 - 记忆检索故障不得中断回复
+        session.rollback()
+        log.warning(
+            "chat.memory_retrieval_failed",
+            execution_id=execution.public_id,
+            error_type=type(exc).__name__,
+        )
+        return None
+    return memory_service.build_context_block(
+        memories, max_items=get_settings().memory_context_max_items
+    )
+
+
+def _post_turn_memory(
+    *,
+    user_id: int,
+    conversation_id: int | None,
+    message_id: int | None,
+    text: str,
+    trace_id: str | None,
+) -> None:
+    """回合结束后的异步记忆处理（独立会话，失败不影响已完成的回复）。"""
+    if conversation_id is None or not text.strip():
+        return
+    try:
+        with SessionLocal() as memory_session:
+            memory_service.capture_turn(
+                memory_session,
+                user_id=user_id,
+                conversation_id=conversation_id,
+                message_id=message_id,
+                text=text,
+                trace_id=trace_id,
+            )
+            memory_session.commit()
+        with SessionLocal() as summary_session:
+            memory_service.refresh_summary(
+                summary_session, user_id=user_id, conversation_id=conversation_id
+            )
+            summary_session.commit()
+    except Exception as exc:  # noqa: BLE001 - 记忆处理失败不回滚对话终态
+        log.warning(
+            "chat.memory_post_turn_failed",
+            user_id=user_id,
+            conversation_id=conversation_id,
+            error_type=type(exc).__name__,
+        )
 
 
 # ------------------------------------------------------------------ 内部工具

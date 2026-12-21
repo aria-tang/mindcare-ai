@@ -61,6 +61,12 @@ class Settings(BaseSettings):
     model_retry_backoff_seconds: float = 0.2
     model_credential_reference: str = "CHANGE_ME"
 
+    # Conversation Memory（阶段 6：规则式提取 + MySQL 关键词检索；Milvus 在阶段 7）
+    memory_auto_save_normal: bool = True
+    memory_retrieval_limit: int = 5
+    memory_context_max_items: int = 3
+    memory_summary_min_messages: int = 6
+
     # Observability
     otel_exporter_otlp_endpoint: str = "http://127.0.0.1:4317"
 

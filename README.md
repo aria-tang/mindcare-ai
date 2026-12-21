@@ -51,7 +51,7 @@ docker compose --profile tools up -d attu             # 可选：Milvus GUI (loc
 
 ```powershell
 uv run alembic upgrade head     # 空库升级
-uv run alembic current          # 应输出 0001_baseline (head)
+uv run alembic current          # 应输出 a7b8c9d0e1f2 (head)
 ```
 
 ## 鉴权与文件接口（Step 5）
@@ -117,6 +117,28 @@ SSE 事件：`message_start` / `content_delta` / `citation` / `safety_notice` / 
   不存原始敏感文本；策略版本为 `safety-policy-2026.12-v0`（draft，待专业评审）。
 - 当前限制：输出先完整生成再分片推送（无 token 级流式）；上下文窗口裁剪、
   embedding/rerank、地区化危机资源与人工升级留待后续阶段（ADR-019 / ADR-020）。
+
+## Conversation Memory（Step 8 / 阶段 6）
+
+长期记忆默认**关闭**，必须先授予授权再开启，配置项：`MEMORY_AUTO_SAVE_NORMAL` /
+`MEMORY_RETRIEVAL_LIMIT` / `MEMORY_CONTEXT_MAX_ITEMS` / `MEMORY_SUMMARY_MIN_MESSAGES`。
+
+- 授权：`GET/POST /api/v1/consents`（`long_term_memory`、`sensitive_memory` 为独立范围，
+  记录追加不覆盖，状态取最后一次）。
+- 开关：`GET/PATCH /api/v1/memory/settings`；开启前无授权返回 `403 consent_required`。
+- 管理：`GET /api/v1/memories?status=&category=&q=`、`GET /api/v1/memories/pending`、
+  `GET /api/v1/memories/{id}`、`GET /api/v1/memories/{id}/versions`、
+  `PATCH /api/v1/memories/{id}`（内容/分类，需 `expected_version`，冲突 409）、
+  `POST /api/v1/memories/{id}/confirm`、`POST /api/v1/memories/{id}/reject`、
+  `DELETE /api/v1/memories/{id}`（逻辑删除，204）。
+- 摘要：`GET /api/v1/memory/summaries?conversation_id=`，含来源消息 `sequence` 列表。
+- 提取为本地规则（ADR-021）：只解析用户消息，普通偏好可自动保存；健康/联系方式/财务等敏感
+  候选必须逐条确认，受限（自伤相关）候选不自动保存；未授权敏感范围时连候选都不落库。
+- 检索为 MySQL 结构化 + 关键词（严格按 `user_id`、`status=active`、有效期过滤），
+  结果写 `memory_access_logs`；检索失败只记日志，不阻断回复。
+- 删除先阻断检索（`status=deleted`），并写 `outbox_events(memory.index.delete)`；
+  Milvus 索引同步与消费在阶段 7 接入（ADR-022）。
+- 回合结束时由 Worker 异步提取候选并刷新阶段摘要，失败不影响已完成的回复与终态。
 
 ## Worker 异步执行（ADR-015 / ADR-016 / ADR-017）
 
@@ -186,7 +208,10 @@ uv run celery -A apps.worker.main:celery_app beat -l info
 | ADR-018 | Step 6 收尾：会话详情/改名/软删除（连带取消执行）、取消执行、执行状态查询、上传意图幂等 | 已接受（开发期） |
 | ADR-019 | Model Gateway 统一入口：Provider 协议 + 本地 stub + Prompt 版本 + 超时/重试/调用日志 | 已接受（开发期） |
 | ADR-020 | Safety 基础链路：规则基线 v0、静态危机回复、输出先审后发、检查失败关闭 | 已接受（待专业评审） |
+| ADR-021 | Conversation Memory：本地规则提取 + 敏感性分级 + 确认制 + MySQL 关键词检索；补齐记忆授权范围 | 已接受（开发期） |
+| ADR-022 | 记忆删除先阻断检索，索引一致性走 `outbox_events`；Milvus 消费留待阶段 7 | 已接受（开发期） |
 
 详见 `docs/adr/0001-dev-infra-baseline.md`、`docs/adr/0002-public-id-and-step5-alignment.md`、
 `docs/adr/0003-step6-conversation-sse.md`、`docs/adr/0004-worker-async-and-sequences.md`、
-`docs/adr/0005-maintenance-cleanup.md` 与 `docs/adr/0006-model-gateway-and-safety.md`。
+`docs/adr/0005-maintenance-cleanup.md`、`docs/adr/0006-model-gateway-and-safety.md` 与
+`docs/adr/0007-conversation-memory.md`。

@@ -24,7 +24,18 @@ from mindcare.modules.identity.infrastructure.models import (
     User,
     UserIdentity,
 )
+from mindcare.modules.memory.infrastructure.models import (
+    Memory,
+    MemoryAccessLog,
+    MemoryEvent,
+    MemorySetting,
+    MemorySource,
+    MemorySummary,
+    MemorySummarySource,
+    MemoryVersion,
+)
 from mindcare.modules.platform.idempotency import IdempotencyKey
+from mindcare.modules.platform.outbox import OutboxEvent
 from mindcare.modules.safety.infrastructure.models import SafetyAssessment
 
 __all__ = [
@@ -38,10 +49,19 @@ __all__ = [
     "FileAccessLog",
     "FileObject",
     "IdempotencyKey",
+    "Memory",
+    "MemoryAccessLog",
+    "MemoryEvent",
+    "MemorySetting",
+    "MemorySource",
+    "MemorySummary",
+    "MemorySummarySource",
+    "MemoryVersion",
     "Message",
     "MessageAttachment",
     "MessageSource",
     "ModelCallLog",
+    "OutboxEvent",
     "RefreshToken",
     "SafetyAssessment",
     "User",
