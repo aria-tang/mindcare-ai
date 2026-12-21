@@ -1,0 +1,168 @@
+# MindCare AI
+
+智能心理咨询问答系统。产品与技术基线见 `../MindCare_AI_PRD_Technical_Design_V1.0.md`。
+
+## 环境要求
+
+- Python **3.13**（由 uv 自动安装管理）
+- [uv](https://docs.astral.sh/uv/) ≥ 0.5
+- Docker Desktop（Step 2 起需要）
+
+## 快速开始
+
+```powershell
+cd "e:\2627_seek_job\项目\Mindcare Agent\Project\mindcare-ai"
+
+# 安装 Python 3.13 并同步依赖（首次会自动下载 Python 3.13）
+uv python install 3.13
+uv sync
+
+# 验证
+uv run python -V
+uv run pytest -v
+
+# 启动 API
+uv run uvicorn apps.api.main:app --reload --port 8000
+# 打开 http://localhost:8000/health
+```
+
+## 基础设施（Step 2）
+
+端口已统一 +10 偏移，避免与本机其他项目冲突，且仅绑定 127.0.0.1：
+
+| 服务 | 宿主机端口 | 容器端口 |
+|---|---|---|
+| MySQL | 3316 | 3306 |
+| Redis | 6389 | 6379 |
+| MinIO S3 / Console | 9010 / 9011 | 9000 / 9001 |
+| Milvus SDK / 健康检查 | 19540 / 9101 | 19530 / 9091 |
+| Attu（可选 GUI） | 8011 | 3000 |
+
+```powershell
+docker compose up -d            # 启动 MySQL/Redis/MinIO/etcd/Milvus（全部复用本地已有镜像）
+docker compose ps               # 期望全部 healthy
+uv run python infrastructure/scripts/check_infra.py   # 四项连通性校验
+docker compose --profile tools up -d attu             # 可选：Milvus GUI (localhost:8011)
+```
+
+数据库账号：`mindcare_admin`（应用账号，仅对 `mindcare` 库有权限）。
+
+## 数据库迁移（Step 3 / DB-01、DB-02）
+
+```powershell
+uv run alembic upgrade head     # 空库升级
+uv run alembic current          # 应输出 0001_baseline (head)
+```
+
+## 鉴权与文件接口（Step 5）
+
+前台（audience=`mindcare-user`）：`/api/v1/auth/{register,login,refresh,logout}`、
+`/api/v1/auth/sessions`（列表）、`DELETE /api/v1/auth/sessions/{public_id}`、
+`POST /api/v1/auth/logout-all`、`/api/v1/me`
+后台（audience=`mindcare-admin`）：`/api/v1/admin/auth/{login,refresh,logout,me}`
+
+文件（响应契约见 ADR-008）：
+1. `POST /api/v1/files/upload-intents` 创建上传意图（**必须带 `Idempotency-Key`**，返回预签名 PUT URL，15 分钟有效；重放复用同一 `file_id` 并重新签 URL）
+2. 客户端直传 MinIO
+3. `POST /api/v1/files/{public_id}/complete` 完成确认（服务端 stat + 内容扫描，`scan_status=clean` 后才可用）
+4. `GET /api/v1/files/{public_id}/download-url`、`GET /api/v1/files`、`DELETE /api/v1/files/{public_id}`
+
+- JWT 密钥 `JWT_SECRET` 仅存本地 `.env`，不入库、不提交 Git；生产由 Secret 注入。
+- 公共 ID 统一 UUIDv4（`CHAR(36)`）；内部主键仍为自增 BIGINT，不对外暴露。
+- 文件白名单：`pdf / md / jpg / png`；前端限制 10MB（`frontend_max_bytes`），后端硬上限 20MB（`server_max_bytes`）。
+- `scan_status=clean` 的扫描器口径 = 扩展名 + MIME + 魔数 + 大小 + Markdown UTF-8，**不含病毒扫描**（ADR-007）。
+- 上传意图的预签名 URL 15 分钟有效；超过「TTL + 1 小时」仍为 `pending` 的意图由
+  `maintenance` 任务软删除，此后 `complete` 返回 404（ADR-017）。
+- 创建管理员：`uv run python infrastructure/scripts/create_admin.py admin 'Adm1n!Secur3' super_admin`
+
+## 会话与流式对话（Step 6）
+
+- `POST /api/v1/conversations`、`GET /api/v1/conversations`（POST 需 `Idempotency-Key`）
+- `GET/PATCH/DELETE /api/v1/conversations/{id}`：详情 / 改标题与归档（`title`、`status=active|archived`）/
+  软删除（立即 404，并取消该会话内未完成执行）
+- `GET /api/v1/conversations/{id}/messages?after_sequence=&limit=`（会话内 `sequence` 升序）
+- `POST /api/v1/conversations/{id}/messages`：必须带 `Idempotency-Key`；
+  `response_mode=stream` 或 `Accept: text/event-stream` 返回 SSE，否则同步返回完整结果
+- `POST /api/v1/conversations/{id}/cancel`：取消当前执行（无进行中执行返回 409 `no_active_execution`）
+- `GET /api/v1/agent-executions/{id}`：执行状态 + `last_sequence` 续传游标
+- `GET /api/v1/agent-executions/{id}/events?after_sequence=&follow=`：断线恢复，
+  也支持 `Last-Event-ID` 请求头（取二者较大值）
+
+SSE 事件：`message_start` / `content_delta` / `citation` / `safety_notice` / `message_complete` /
+`execution_status`（取消等状态变更）/ `error`，
+每个事件带 `event_id`、`sequence`、`execution_id`，`id:` 行与 `sequence` 一致。
+事件先落库再推送，因此任何时刻断开都能按序列重放（ADR-011）。
+
+注意：回复生成器当前为占位实现（`model_provider=stub`），未接入真实大模型；
+`token_output` 为字符数估算；`citation` 目前不会产生（ADR-012）。
+
+## Worker 异步执行（ADR-015 / ADR-016 / ADR-017）
+
+回复生成不在请求内执行，而是投递到 Celery `ai` 队列，由独立 Worker 消费：
+
+```powershell
+# 终端 1：API（必须与 Worker 使用同一套 .env）
+uv run uvicorn apps.api.main:app --port 8000
+
+# 终端 2：消费对话生成队列 + 维护清理队列
+uv run celery -A apps.worker.main:celery_app worker -Q ai,maintenance -c 2 -l info
+# Windows 开发机如遇 prefork 兼容问题，追加 --pool=solo
+
+# 终端 3（可选）：定时调度，单实例
+uv run celery -A apps.worker.main:celery_app beat -l info
+```
+
+- 任务只做消费转发，生成逻辑在 `conversation/application/executor.py::execute_turn`；
+  执行进入终态（succeeded/failed/cancelled）时再次投递会被直接跳过（幂等）。
+- Worker 不直接面向客户端：事件全部先落 `agent_execution_events`，API 按 `sequence` 回放/跟随。
+- 生成失败**不自动重试**：执行器已写入终态与 `error` 事件（重试会与序号、幂等冲突）。
+- 同步模式（`response_mode=sync`）语义是"等待终态"：超过 `CHAT_SYNC_WAIT_SECONDS`
+  （默认 30s）返回 **202** + 当前状态，客户端改用 `GET /api/v1/agent-executions/{id}/events` 继续取。
+- 顺序号改为集中发号（ADR-016）：Redis `mindcare:seq:{kind}:{owner_id}` 原子自增，
+  以 MySQL 当前最大序号兜底播种；Redis 不可用时退化为 `db_max+1`（调用方持会话行锁）。
+- 测试默认 `CELERY_TASK_ALWAYS_EAGER=true`（`tests/conftest.py`），任务在测试进程内同步执行，
+  无需启动 Worker；真实队列行为需另起 Worker + API 做端到端冒烟。
+- 过期数据清理（ADR-017）走 `maintenance` 队列：`mindcare.maintenance.purge_expired`
+  由 beat 每小时触发，把预签名过期后再过 1 小时仍停在 `pending` 的上传意图软删除
+  （`lifecycle_status=deleted` + 清理残留对象 + `file_access_logs(action=expire)`），
+  并物理删除 `expires_at` 已过的幂等键；清理幂等，单次失败由下一调度周期补齐。
+
+## 目录结构
+
+- `backend/mindcare/` — 可导入的业务包（core / modules / ai / infrastructure）
+- `apps/api/` — FastAPI 启动入口
+- `apps/worker/` — Celery Worker 入口（`apps.worker.main:celery_app`）
+- `tests/` — 测试
+- `database/` — Alembic migrations / seeds（Step 3 起）
+- `infrastructure/` — docker / nginx / milvus（Step 2 起）
+
+## 阶段路线
+
+见总文档第十部分阶段 0–13 与第三部分 DB-01 ~ DB-06。每阶段验收通过后方可进入下一阶段。
+
+## 已知开发期偏差（ADR）
+
+| ADR | 内容 | 状态 |
+|---|---|---|
+| ADR-001 | 开发环境 MySQL 使用 8.0.39（本地镜像），生产锁定 8.4 并使用 utf8mb4_0900_ai_ci | 待评审 |
+| ADR-002 | 开发环境 Redis 单实例多 DB 隔离（cache/broker/backend），生产拆分 | 待评审 |
+| ADR-003 | Milvus standalone + etcd + 复用 MinIO 独立 bucket，生产需独立实例/凭证 | 待评审 |
+| ADR-004 | Python 3.13.18 + uv 管理 `.venv` | 已接受 |
+| ADR-005 | 公共 ID 统一 UUIDv4（`CHAR(36)`） | 已接受（用户裁定） |
+| ADR-006 | `auth_sessions` + JWT `sid`，会话撤销/全部下线立即生效 | 已接受 |
+| ADR-007 | `file_objects` + 上传意图 + 扫描状态机；v0 扫描器不含病毒扫描 | 已接受 |
+| ADR-008 | 统一响应封装 `{data|error, meta}`，SSE 透传 | 已接受 |
+| ADR-009 | scrypt/JWT HS256/迁移目录/代码内 RBAC 等 Step 5 偏差补记 | 已接受 |
+| ADR-010 | 开发空库重建：改写历史迁移，生产必须走增量迁移 | 已接受（仅开发） |
+| ADR-011 | Step 6 不引入 LangGraph/Checkpointer，事件表承担可重放能力 | 已接受（开发期） |
+| ADR-012 | 回复生成器为占位实现（stub），未接真实模型，无真实 citation | 已接受（临时） |
+| ADR-013 | 消息与事件 `sequence` 采用行锁 + `MAX+1`，单写者前提 | 已被 ADR-016 取代 |
+| ADR-014 | 幂等键 scope/摘要/流式固化与失败回滚语义 | 已接受 |
+| ADR-015 | 对话生成迁入 Celery `ai` 队列，Worker 只落事件、失败不自动重试 | 已接受（开发期） |
+| ADR-016 | 集中发号：Redis 原子自增 + MySQL 最大序号兜底播种（7 天 TTL） | 已接受 |
+| ADR-017 | 过期清理走 `maintenance` 队列：pending 上传意图软删除 + 幂等键按 TTL 物理删除，beat 每小时 | 已接受（开发期） |
+| ADR-018 | Step 6 收尾：会话详情/改名/软删除（连带取消执行）、取消执行、执行状态查询、上传意图幂等 | 已接受（开发期） |
+
+详见 `docs/adr/0001-dev-infra-baseline.md`、`docs/adr/0002-public-id-and-step5-alignment.md`、
+`docs/adr/0003-step6-conversation-sse.md`、`docs/adr/0004-worker-async-and-sequences.md`
+与 `docs/adr/0005-maintenance-cleanup.md`。

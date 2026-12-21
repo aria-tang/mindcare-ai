@@ -1,0 +1,171 @@
+# MindCare AI — 开发环境基础设施编排（Step 2）
+#
+# 镜像策略：优先复用本机已有镜像（见 README ADR-001/002）。
+#   mysql     : mysql:8.0.39            （本地无 8.4，开发用 8.0.39，支持 utf8mb4_0900_ai_ci）
+#   redis     : redis:6-alpine          （开发单实例多 DB：0=cache 1=broker 2=backend）
+#   minio     : quay.io/minio/minio:RELEASE.2023-12-20T01-00-02Z
+#   etcd      : quay.io/coreos/etcd:v3.5.5
+#   milvus    : milvusdb/milvus:v2.5.0  （standalone，依赖 etcd + minio）
+#   attu      : zilliz/attu:v2.6.5      （可选 GUI，profile=tools）
+#
+# 安全边界：所有端口仅绑定 127.0.0.1，不暴露公网。
+# 凭证：以下均为开发占位值，生产必须由 Secret 注入（总文档 §7.7 / §2.3）。
+
+name: mindcare-ai
+
+# 统一日志轮转（总文档 §7.8 上线前检查项）
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  mysql:
+    image: mysql:8.0.39
+    container_name: mindcare-mysql
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-admin123456}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-mindcare}
+      MYSQL_USER: ${MYSQL_USER:-mindcare_admin}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-admin123456}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+    ports:
+      - "127.0.0.1:3316:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    networks: [mindcare_net]
+
+  redis:
+    image: redis:6-alpine
+    container_name: mindcare-redis
+    restart: unless-stopped
+    logging: *default-logging
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6389:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks: [mindcare_net]
+
+  minio:
+    image: quay.io/minio/minio:RELEASE.2023-12-20T01-00-02Z
+    container_name: mindcare-minio
+    restart: unless-stopped
+    logging: *default-logging
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-mindcare_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-mindcare_minio_dev}
+    ports:
+      - "127.0.0.1:9010:9000"
+      - "127.0.0.1:9011:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks: [mindcare_net]
+
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.5
+    container_name: mindcare-etcd
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+      ETCD_SNAPSHOT_COUNT: "50000"
+    command: >-
+      etcd -advertise-client-urls=http://127.0.0.1:2379
+      -listen-client-urls=http://0.0.0.0:2379
+      --data-dir /etcd
+    volumes:
+      - etcd_data:/etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    networks: [mindcare_net]
+
+  milvus:
+    image: milvusdb/milvus:v2.5.0
+    container_name: mindcare-milvus
+    restart: unless-stopped
+    logging: *default-logging
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+      MINIO_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-mindcare_minio}
+      MINIO_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-mindcare_minio_dev}
+      MINIO_BUCKET_NAME: ${MILVUS_MINIO_BUCKET:-milvus-data}
+      COMMON_STORAGETYPE: minio
+    ports:
+      - "127.0.0.1:19540:19530"
+      - "127.0.0.1:9101:9091"
+    volumes:
+      - milvus_data:/var/lib/milvus
+    depends_on:
+      etcd:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 15s
+      timeout: 10s
+      retries: 15
+      start_period: 60s
+    networks: [mindcare_net]
+
+  attu:
+    image: zilliz/attu:v2.6.5
+    container_name: mindcare-attu
+    restart: unless-stopped
+    logging: *default-logging
+    profiles: ["tools"]
+    environment:
+      MILVUS_URL: milvus:19530
+    ports:
+      - "127.0.0.1:8011:3000"
+    depends_on:
+      milvus:
+        condition: service_healthy
+    networks: [mindcare_net]
+
+volumes:
+  mysql_data:
+  redis_data:
+  minio_data:
+  etcd_data:
+  milvus_data:
+
+networks:
+  mindcare_net:
+    driver: bridge

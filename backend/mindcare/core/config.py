@@ -1,0 +1,93 @@
+"""统一应用配置（pydantic-settings）。
+
+所有环境变量集中在此读取，禁止业务模块直接使用 os.environ。
+变量名与默认值对齐总文档 §7.7。
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # Application
+    app_env: str = "development"
+    app_public_url: str = "http://localhost:8000"
+    app_secret_reference: str = "local-dev-secret-reference"
+    app_log_level: str = "INFO"
+    app_log_json: bool = False
+
+    # Database（MySQL 8.x，utf8mb4）
+    database_url: str = (
+        "mysql+pymysql://mindcare_app:CHANGE_ME@127.0.0.1:3306/mindcare?charset=utf8mb4"
+    )
+
+    # Redis / Celery
+    redis_cache_url: str = "redis://127.0.0.1:6379/0"
+    celery_broker_url: str = "redis://127.0.0.1:6379/1"
+    celery_result_backend: str = "redis://127.0.0.1:6379/2"
+    # 测试环境置 true：任务在调用进程内同步执行，不依赖独立 Worker
+    celery_task_always_eager: bool = False
+    chat_task_soft_time_limit_seconds: int = 120
+    chat_task_hard_time_limit_seconds: int = 180
+    chat_sync_wait_seconds: int = 30
+
+    # MinIO
+    minio_endpoint: str = "127.0.0.1:9000"
+    minio_access_key_reference: str = "CHANGE_ME"
+    minio_secret_key_reference: str = "CHANGE_ME"
+    minio_bucket_uploads: str = "mindcare-uploads"
+    minio_bucket_processed: str = "mindcare-processed"
+
+    # Milvus
+    milvus_uri: str = "http://127.0.0.1:19530"
+
+    # Model Gateway（阶段 5：仅本地 stub 适配器，不调用外部模型）
+    model_provider: str = "stub"
+    model_profile: str = "conversation_default"
+    model_name: str = "mindcare-stub-v0"
+    model_version: str = "2026.12"
+    model_timeout_seconds: float = 20.0
+    model_max_attempts: int = 2
+    model_retry_backoff_seconds: float = 0.2
+    model_credential_reference: str = "CHANGE_ME"
+
+    # Observability
+    otel_exporter_otlp_endpoint: str = "http://127.0.0.1:4317"
+
+    # JWT（密钥仅通过环境变量/Secret 注入，不写入代码与仓库）
+    jwt_secret: str = "CHANGE_ME"
+    jwt_issuer: str = "mindcare-ai"
+    jwt_algorithm: str = "HS256"
+    access_token_ttl_minutes: int = 30
+    refresh_token_ttl_days: int = 7
+    admin_access_token_ttl_minutes: int = 15
+    admin_refresh_token_ttl_hours: int = 8
+
+    # 文件上传：前台限制 10MB，后台硬上限 20MB；扩展名白名单
+    upload_frontend_max_bytes: int = 10 * 1024 * 1024
+    upload_max_bytes: int = 20 * 1024 * 1024
+    upload_allowed_extensions: str = "pdf,md,jpg,png"
+
+    @property
+    def allowed_extensions(self) -> set[str]:
+        return {item.strip().lower() for item in self.upload_allowed_extensions.split(",") if item.strip()}
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.lower() == "production"
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """进程内单例配置。"""
+    return Settings()
