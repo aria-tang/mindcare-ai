@@ -23,6 +23,7 @@ class Permission(StrEnum):
     SAFETY_READ = "admin:safety:read"
     SAFETY_WRITE = "admin:safety:write"
     AUDIT_READ = "admin:audit:read"
+    SYSTEM_CONFIG_READ = "admin:system:read"
     SYSTEM_CONFIG_WRITE = "admin:system:write"
 
 
@@ -35,6 +36,7 @@ _READONLY: set[Permission] = {
     Permission.TOOLS_READ,
     Permission.SAFETY_READ,
     Permission.AUDIT_READ,
+    Permission.SYSTEM_CONFIG_READ,
 }
 
 ROLE_PERMISSIONS: dict[AdminRole, set[Permission]] = {

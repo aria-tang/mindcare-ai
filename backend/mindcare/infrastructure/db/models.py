@@ -6,6 +6,11 @@ Alembic autogenerate 依赖此模块导入全部 ORM 模型。
 from __future__ import annotations
 
 from mindcare.ai.infrastructure.models import ModelCallLog
+from mindcare.modules.admin.infrastructure.models import (
+    AdminAuditLog,
+    AdminConfigVersion,
+    AdminConfirmation,
+)
 from mindcare.modules.care.infrastructure.models import (
     CareFeedback,
     CareInteraction,
@@ -76,6 +81,9 @@ from mindcare.modules.tools.infrastructure.models import (
 )
 
 __all__ = [
+    "AdminAuditLog",
+    "AdminConfigVersion",
+    "AdminConfirmation",
     "AdminRefreshToken",
     "AdminUser",
     "AgentExecution",

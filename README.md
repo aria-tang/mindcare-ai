@@ -273,6 +273,43 @@ Milvus 只存向量与必要元数据（Chunk 公共 ID 即主键），可随时
   避免「假开通」；`care_rules/care_schedules/care_suppressions/notification_deliveries` 等表
   由计划、任务、互动历史与通知本身承载（ADR-028）。
 
+## 管理后台治理（Step 13 / 阶段 11）
+
+后台治理接口集中在 `/api/v1/admin/*`（ADR-029）：用户与后台账号、会话巡检、配置版本、
+安全审计、任务状态与运行监控。知识库/工具库管理端仍沿用阶段 7/8 的
+`/api/v1/admin/knowledge*`、`/api/v1/admin/tools*`。
+
+- 用户与账号：`GET /api/v1/admin/users`、`GET /users/{id}`、
+  `POST /users/{id}/disable|enable`；`GET|POST /api/v1/admin/admins`、
+  `PATCH /admins/{id}`、`POST /admins/{id}/disable|enable`。
+  停用用户会立刻撤销其全部前台会话与刷新令牌；不能停用/降级自己，也不能让最后一名
+  启用中的超级管理员被降级或停用（422 `invalid_admin_operation`）。
+- 会话巡检：`GET /api/v1/admin/conversations`、`GET /conversations/{id}` 只返回元数据与
+  Safety 风险聚合；`GET /conversations/{id}/messages` 固定拒绝（403
+  `conversation_content_restricted`）并写 `conversation.content_denied` 审计——管理员默认
+  不能查看完整私密对话。
+- RBAC：新增 `admin:system:read`；每个端点由守卫依赖强制校验，拒绝即写
+  `permission.denied` 审计。`ops` 可维护模型/Prompt，但 Safety 规则版本还需
+  `admin:safety:write`（因此 `ops` 改 Safety 规则会 403）。
+- 二次确认：高危操作（停用用户、后台账号创建/改角色/停用、配置激活/回滚）先调
+  `POST /api/v1/admin/confirmations` 拿令牌，再带 `X-Confirm-Token` 执行；令牌绑定
+  操作人+动作+资源+载荷摘要，一次性、默认 300 秒过期（缺失 422 `confirmation_required`）。
+- 配置版本：`GET /api/v1/admin/configs`、`GET /configs/{type}/{key}`、
+  `POST /configs/{type}/{key}/versions`、`POST .../versions/{version}/activate`、
+  `POST .../rollback`。三类键：模型 Profile（`MODEL_PROFILE`）、Prompt（注册表 code）、
+  Safety 规则（`SAFETY_POLICY_CODE`）；版本含 checksum、change_summary、创建人、
+  activated_at/archived_at 与 `rollback_of_version`。
+- 配置对账口径：运行期仍由 `.env`（模型）、`ai/prompts/`（Prompt）、
+  `safety/domain/policy.py`（Safety）决定，接口返回 `runtime` 与 `drift`；
+  `drift=true` 表示「版本库记录的配置与当前进程实际生效值不一致」，不伪造已切换。
+- 审计查询：`GET /api/v1/admin/audit-logs`（action/resource_type/result/actor/分页）；
+  审计为追加式，快照经 `safe_snapshot` 剔除正文与凭据，只在业务事务内写入。
+- 任务与监控：`GET /api/v1/admin/tasks?source=outbox|care|knowledge&status=`、
+  `GET /api/v1/admin/tasks/summary`、`GET /api/v1/admin/monitoring/overview`
+  （24 小时窗口：用户/会话/消息/执行/Safety/模型调用/通知与队列状态）。
+- 迁移：`b5c969095ac8` → `184d42da7176`（`admin_audit_logs`、`admin_config_versions`、
+  `admin_confirmations`）；验收测试见 `tests/test_admin.py`。
+
 ## Worker 异步执行（ADR-015 / ADR-016 / ADR-017）
 
 回复生成不在请求内执行，而是投递到 Celery `ai` 队列，由独立 Worker 消费：
@@ -349,10 +386,12 @@ uv run celery -A apps.worker.main:celery_app beat -l info
 | ADR-026 | 工具执行门禁：白名单 + T0–T4 风险分级 + T2/T3 审批 + T4 拒绝，禁止未注册工具与任意 SQL/Shell/URL | 已接受（开发期） |
 | ADR-027 | 练习会话与效果追踪：动作绑定来源状态机、事件追加写幂等、创建门禁、量表口径与统计免责声明 | 已接受（开发期） |
 | ADR-028 | 主动关怀与站内通知：授权/启停双门禁、任务去重键与原子认领、投递前复核、Safety 优先、静默顺延、隐私友好文案 | 已接受（开发期） |
+| ADR-029 | 管理后台治理：RBAC 守卫+拒绝审计、追加式审计、二次确认令牌、会话正文默认不可读、配置版本库与 runtime/drift 对账 | 已接受（开发期） |
 
 详见 `docs/adr/0001-dev-infra-baseline.md`、`docs/adr/0002-public-id-and-step5-alignment.md`、
 `docs/adr/0003-step6-conversation-sse.md`、`docs/adr/0004-worker-async-and-sequences.md`、
 `docs/adr/0005-maintenance-cleanup.md`、`docs/adr/0006-model-gateway-and-safety.md`、
 `docs/adr/0007-conversation-memory.md`、`docs/adr/0008-knowledge-rag.md`、
-`docs/adr/0009-tools-recommendation.md`、`docs/adr/0010-practice-sessions.md` 与
-`docs/adr/0011-proactive-care-notifications.md`。
+`docs/adr/0009-tools-recommendation.md`、`docs/adr/0010-practice-sessions.md`、
+`docs/adr/0011-proactive-care-notifications.md` 与
+`docs/adr/0012-admin-console-governance.md`。
