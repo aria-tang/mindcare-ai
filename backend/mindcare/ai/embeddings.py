@@ -1,15 +1,12 @@
-"""本地确定性 Embedding 与词面工具（ADR-023）。
+"""本地 Embedding 与词面工具。
 
-开发期硬约束：不调用外部 embedding 服务（沿用 ADR-019 的数据本地化红线）。
-因此这里实现**确定性哈希词袋向量**：
+默认走本地 **BGE-M3 dense**（Phase 2，`ai/bge_m3.py`）；`local-hash-v1` 保留为
+确定性哈希词袋实现，仅供离线单测与回退验证，不再作为真实环境默认模型。
 
-  - 分词：ASCII 词 + CJK 单字 + CJK 二元组；
-  - 哈希：blake2b（跨进程稳定，禁用 Python 内置 hash 的随机化）；
-  - 加权：1 + log(tf)，再 L2 归一化，余弦相似度即点积。
+  - 哈希实现：ASCII 词 + CJK 单字 + CJK 二元组，blake2b 稳定哈希，1+log(tf) 加权后 L2 归一化；
+  - BGE-M3：本地推理，维度由模型输出校验（当前 1024），失败降级为 unavailable。
 
-它不是语义模型：同义改写召回有限，但可完全离线复现，且向量能由 Chunk 文本
-重建（Milvus 只是派生索引）。替换为真实 embedding 服务时，只需实现同名
-`embed_text`/`embed_texts` 并升级 `EMBEDDING_MODEL` 版本号。
+向量只是 MySQL 事实的派生索引，可随时由 Chunk 文本重建。
 """
 
 from __future__ import annotations
@@ -19,12 +16,24 @@ import math
 import re
 from collections import Counter
 
-EMBEDDING_MODEL = "local-hash-v1"
-EMBEDDING_DIM = 256
+from mindcare.ai import bge_m3
+from mindcare.core.config import get_settings
+
+# 哈希回退实现（离线/单测）
+HASH_EMBEDDING_MODEL = "local-hash-v1"
+HASH_EMBEDDING_DIM = 256
 RERANK_MODEL = "local-lexical-v1"
 
 _CJK = re.compile(r"[\u4e00-\u9fff]")
 _WORD = re.compile(r"[a-z0-9_]+")
+
+
+def current_embedding_model() -> str:
+    return get_settings().embedding_model
+
+
+def current_embedding_dim() -> int:
+    return get_settings().embedding_dim
 
 
 def tokenize(text: str) -> list[str]:
@@ -43,8 +52,8 @@ def _hash_vector(token: str, dim: int) -> tuple[int, float]:
     return index, sign
 
 
-def embed_text(text: str, *, dim: int = EMBEDDING_DIM) -> list[float]:
-    """确定性文本向量；空文本返回全零向量（检索侧会直接判为无结果）。"""
+def hash_embed_text(text: str, *, dim: int = HASH_EMBEDDING_DIM) -> list[float]:
+    """确定性哈希向量；空文本返回全零向量（检索侧会直接判为无结果）。"""
     if dim <= 0:
         raise ValueError("embedding 维度必须为正数")
     counts = Counter(tokenize(text))
@@ -58,8 +67,22 @@ def embed_text(text: str, *, dim: int = EMBEDDING_DIM) -> list[float]:
     return [value / norm for value in vector]
 
 
-def embed_texts(texts: list[str], *, dim: int = EMBEDDING_DIM) -> list[list[float]]:
-    return [embed_text(text, dim=dim) for text in texts]
+def hash_embed_texts(texts: list[str], *, dim: int = HASH_EMBEDDING_DIM) -> list[list[float]]:
+    return [hash_embed_text(text, dim=dim) for text in texts]
+
+
+def embed_text(text: str, *, dim: int | None = None) -> list[float]:
+    """单条文本向量；`dim` 用于校验历史数据维度（默认取配置维度）。"""
+    if current_embedding_model() == HASH_EMBEDDING_MODEL:
+        return hash_embed_text(text, dim=dim or HASH_EMBEDDING_DIM)
+    return embed_texts([text], dim=dim)[0]
+
+
+def embed_texts(texts: list[str], *, dim: int | None = None) -> list[list[float]]:
+    """批量文本向量；BGE-M3 走批处理，哈希回退逐条计算。"""
+    if current_embedding_model() == HASH_EMBEDDING_MODEL:
+        return hash_embed_texts(texts, dim=dim or HASH_EMBEDDING_DIM)
+    return bge_m3.encode_dense(texts, expected_dim=dim or current_embedding_dim())
 
 
 def cosine(left: list[float], right: list[float]) -> float:

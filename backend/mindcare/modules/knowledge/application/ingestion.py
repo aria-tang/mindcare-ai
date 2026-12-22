@@ -23,7 +23,8 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from mindcare.ai.embeddings import EMBEDDING_MODEL, embed_texts
+from mindcare.ai.bge_m3 import EmbeddingUnavailableError
+from mindcare.ai.embeddings import current_embedding_model, embed_texts
 from mindcare.core.config import get_settings
 from mindcare.core.logging import get_logger
 from mindcare.infrastructure.db.session import SessionLocal
@@ -229,7 +230,7 @@ def _new_version(
         mime_type=file.content_type,
         size_bytes=file.size_bytes,
         parser_version=PARSER_VERSION,
-        embedding_model=EMBEDDING_MODEL,
+        embedding_model=current_embedding_model(),
         embedding_dim=get_settings().embedding_dim,
         index_status=ChunkIndexStatus.PENDING_SYNC,
     )
@@ -389,7 +390,11 @@ def run_ingestion_job(session: Session, job_public_id: str) -> IngestionOutcome:
         job.stage = IngestionStage.EMBEDDING
         version.status = DocumentVersionStatus.EMBEDDING
         session.commit()
-        vectors = embed_texts([draft.content for draft in drafts])
+        try:
+            vectors = embed_texts([draft.content for draft in drafts])
+        except EmbeddingUnavailableError as exc:
+            # 本地模型不可用：明确失败，不写入伪造向量
+            raise _IngestionFailure("embedding_unavailable", f"本地 Embedding 不可用: {exc.reason}") from exc
         expected_dim = get_settings().embedding_dim
         if any(len(vector) != expected_dim for vector in vectors):
             raise _IngestionFailure("embedding_dim_mismatch", "Embedding 维度与索引不一致")
@@ -410,7 +415,7 @@ def run_ingestion_job(session: Session, job_public_id: str) -> IngestionOutcome:
                     page_from=draft.page_from,
                     page_to=draft.page_to,
                     section_path=draft.section_path,
-                    embedding_model=EMBEDDING_MODEL,
+                    embedding_model=current_embedding_model(),
                     embedding_dim=expected_dim,
                     index_status=ChunkIndexStatus.PENDING_SYNC,
                 )

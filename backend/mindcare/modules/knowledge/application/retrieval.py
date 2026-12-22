@@ -22,7 +22,8 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from mindcare.ai.embeddings import EMBEDDING_MODEL, RERANK_MODEL, embed_text
+from mindcare.ai.bge_m3 import EmbeddingUnavailableError
+from mindcare.ai.embeddings import RERANK_MODEL, current_embedding_model, embed_text
 from mindcare.core.config import get_settings
 from mindcare.core.logging import get_logger
 from mindcare.modules.knowledge.domain.enums import (
@@ -191,8 +192,13 @@ def search_ranked(
         return [], 0
 
     index = store or MilvusKnowledgeIndex()
+    try:
+        query_vector = embed_text(normalized, dim=settings.embedding_dim)
+    except EmbeddingUnavailableError as exc:
+        # 本地模型不可用：显式降级，不伪造引用
+        raise VectorIndexError("embedding_unavailable", exc.reason) from exc
     raw_hits = index.search(
-        embed_text(normalized, dim=settings.embedding_dim),
+        query_vector,
         expression=_milvus_expression(versions),
         limit=min(MAX_CANDIDATES, max(limit * 4, limit + 10)),
     )
@@ -387,7 +393,7 @@ def _persist_run(
         result_count=len(citations),
         quality=quality,
         quality_reason=reason,
-        embedding_model=EMBEDDING_MODEL,
+        embedding_model=current_embedding_model(),
         embedding_dim=settings.embedding_dim,
         rerank_model=RERANK_MODEL,
         latency_ms=latency_ms,

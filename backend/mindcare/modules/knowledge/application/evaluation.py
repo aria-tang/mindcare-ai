@@ -15,7 +15,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from mindcare.ai.embeddings import EMBEDDING_MODEL, RERANK_MODEL
+from mindcare.ai.embeddings import RERANK_MODEL, current_embedding_model
 from mindcare.core.config import get_settings
 from mindcare.modules.knowledge.application import retrieval
 from mindcare.modules.knowledge.domain.evaluation import EvalMetrics, EvalSample, evaluate
@@ -127,7 +127,7 @@ def evaluate_live(
             if metrics.human_relevance_rate is not None
             else None
         ),
-        embedding_model=EMBEDDING_MODEL,
+        embedding_model=current_embedding_model(),
         rerank_model=RERANK_MODEL,
         details_json={
             "knowledge_base_ids": knowledge_base_public_ids,

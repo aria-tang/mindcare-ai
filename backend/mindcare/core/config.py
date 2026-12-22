@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -58,12 +59,22 @@ class Settings(BaseSettings):
     # Milvus（仅存向量与必要元数据，可从 MySQL 重建）
     milvus_uri: str = "http://127.0.0.1:19530"
     milvus_timeout_seconds: float = 10.0
-    milvus_collection_knowledge: str = "mindcare_knowledge_chunks"
-    milvus_collection_memory: str = "mindcare_memory_vectors"
+    # 版本化集合：模型/维度变更必须换集合名，禁止新旧维度混用（Phase 2）
+    milvus_collection_knowledge: str = "mindcare_knowledge_chunks_bge_m3_v1"
+    milvus_collection_memory: str = "mindcare_memory_vectors_bge_m3_v1"
 
-    # Knowledge / RAG（阶段 7：本地确定性 embedding + 本地 rerank，不调用外部模型）
-    embedding_model: str = "local-hash-v1"
-    embedding_dim: int = 256
+    # Knowledge / RAG（Phase 2：本地 BGE-M3 dense 向量 + 本地 rerank，不调用外部模型）
+    embedding_model: str = "bge-m3"
+    embedding_model_version: str = "1.0"
+    # 本地模型目录（沿用 .env 现有变量名 BGE_M3_MODEL_PATH）；留空视为不可用
+    embedding_model_path: str = Field(
+        default="", validation_alias=AliasChoices("BGE_M3_MODEL_PATH", "EMBEDDING_MODEL_PATH")
+    )
+    embedding_device: str = "cpu"
+    embedding_batch_size: int = 8
+    embedding_max_length: int = 512
+    embedding_use_fp16: bool = False
+    embedding_dim: int = 1024
     knowledge_chunk_size: int = 400
     knowledge_chunk_overlap: int = 60
     knowledge_retrieval_top_k: int = 8

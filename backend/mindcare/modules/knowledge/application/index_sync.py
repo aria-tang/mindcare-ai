@@ -156,7 +156,8 @@ def _index_knowledge_version(
             version_number=version.version,
             chunk_index=chunk.chunk_index,
             content_hash=chunk.content_hash,
-            vector=embed_text(chunk.content, dim=chunk.embedding_dim),
+            # 统一按当前模型维度编码；旧维度 Chunk 由全量重建（/index/rebuild）刷新
+            vector=embed_text(chunk.content, dim=get_settings().embedding_dim),
         )
         for chunk in chunks
     ]

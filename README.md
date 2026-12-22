@@ -179,8 +179,14 @@ Milvus 只存向量与必要元数据（Chunk 公共 ID 即主键），可随时
   `KNOWLEDGE_HIGH_RELEVANCE` 判定 `none/low/ok/high`；只有 `ok/high` 才写
   `message_sources` 并推送 SSE `citation` 事件，`none/low` 不伪造引用，
   而是给模型一条降级说明。Milvus 不可用时降级为 `index_unavailable`，不阻断回复。
-- 开发期 embedding/rerank 全为本地确定性实现（`local-hash-v1` / `local-lexical-v1`，
-  256 维，ASCII 词 + CJK 单字/二元组 + blake2b，L2 归一化），不调用任何外部服务（ADR-023）。
+- Embedding（Phase 2 / ADR-0015）：默认本地 **BGE-M3 dense（1024 维）**，
+  模型目录由 `BGE_M3_MODEL_PATH` 指定，进程内单例加载，批量编码；
+  维度与 `EMBEDDING_DIM` 不一致时抛 `EmbeddingUnavailableError`，
+  检索降级为 `embedding_unavailable`（不伪造引用、不阻断对话）。
+  `local-hash-v1`（256 维，ASCII 词 + CJK 单字/二元组 + blake2b）保留给离线单测与回退。
+  Milvus 集合按模型版本命名（`mindcare_knowledge_chunks_bge_m3_v1` /
+  `mindcare_memory_vectors_bge_m3_v1`），旧 256 维集合保留作为回滚路径。
+  rerank 仍为本地词面实现（`local-lexical-v1`），不调用外部服务。
 - 质量评估：`tests/data/rag_eval_set.json`（3 篇文档、5 条人工标注 query，含 human_top1）
   与 `tests/test_rag_eval.py` 输出 Recall@K / MRR / nDCG@K 基线；
   `GET /api/v1/admin/knowledge/evaluations` 查看历史评估记录。
@@ -456,7 +462,7 @@ uv run celery -A apps.worker.main:celery_app beat -l info
 | ADR-020 | Safety 基础链路：规则基线 v0、静态危机回复、输出先审后发、检查失败关闭 | 已接受（待专业评审） |
 | ADR-021 | Conversation Memory：本地规则提取 + 敏感性分级 + 确认制 + MySQL 关键词检索；补齐记忆授权范围 | 已接受（开发期） |
 | ADR-022 | 记忆删除先阻断检索，索引一致性走 `outbox_events`；Milvus 消费由阶段 7 发布器落地 | 已接受（开发期） |
-| ADR-023 | 知识检索：本地确定性 embedding（local-hash-v1，256 维）+ 本地词面 rerank + 门限判定，开发期不调用外部服务 | 已接受（开发期） |
+| ADR-023 | 知识检索：本地确定性 embedding（local-hash-v1，256 维）+ 本地词面 rerank + 门限判定，开发期不调用外部服务 | 已被 ADR-0015 取代（embedding 部分） |
 | ADR-024 | 摄取只写 MySQL + Outbox，发布器/对账驱动 Milvus；质量 ok/high 才写引用；死信告警 | 已接受（开发期） |
 | ADR-025 | 工具库与推荐口径：分层审核发布、候选=published+approved、Safety/禁忌/拒绝抑制过滤、理由码与策略版本、离线评估集 | 已接受（开发期） |
 | ADR-026 | 工具执行门禁：白名单 + T0–T4 风险分级 + T2/T3 审批 + T4 拒绝，禁止未注册工具与任意 SQL/Shell/URL | 已接受（开发期） |
@@ -465,6 +471,7 @@ uv run celery -A apps.worker.main:celery_app beat -l info
 | ADR-029 | 管理后台治理：RBAC 守卫+拒绝审计、追加式审计、二次确认令牌、会话正文默认不可读、配置版本库与 runtime/drift 对账 | 已接受（开发期） |
 | ADR-030 | LangGraph 主图 + Redis Checkpointer：依赖锁定、`thread_id` 落库、并行检索、开发期内存降级、HITL 未落地 | 已接受（开发期） |
 | ADR-0014（Phase 1） | 默认 Provider 切为 DeepSeek（OpenAI-compatible），凭证缺失显式失败，多轮历史按条数/字数注入 | 已接受 |
+| ADR-0015（Phase 2） | 本地 BGE-M3 dense（1024 维）替换 local-hash-v1，Milvus 集合版本化，维度不符显式降级 | 已接受 |
 
 详见 `docs/adr/0001-dev-infra-baseline.md`、`docs/adr/0002-public-id-and-step5-alignment.md`、
 `docs/adr/0003-step6-conversation-sse.md`、`docs/adr/0004-worker-async-and-sequences.md`、
@@ -474,4 +481,5 @@ uv run celery -A apps.worker.main:celery_app beat -l info
 `docs/adr/0011-proactive-care-notifications.md`、
 `docs/adr/0012-admin-console-governance.md`、
 `docs/adr/0013-langgraph-agent-runtime.md` 与
-`docs/adr/0014-real-llm-provider.md`。
+`docs/adr/0014-real-llm-provider.md` 与
+`docs/adr/0015-local-bge-m3-embeddings.md`。
