@@ -41,6 +41,13 @@ class Settings(BaseSettings):
     chat_task_hard_time_limit_seconds: int = 180
     chat_sync_wait_seconds: int = 30
 
+    # LangGraph Checkpointer（ADR-030）
+    # backend=redis 需要 Redis Stack / Redis 8（RedisJSON + RediSearch）；
+    # 开发机若不可用则降级为进程内内存实现（生产环境禁止降级）。
+    checkpoint_backend: str = "redis"
+    checkpoint_redis_url: str = "redis://127.0.0.1:6390/0"
+    checkpoint_ttl_minutes: int = 1440
+
     # MinIO
     minio_endpoint: str = "127.0.0.1:9000"
     minio_access_key_reference: str = "CHANGE_ME"

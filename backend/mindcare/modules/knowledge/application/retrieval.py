@@ -420,6 +420,22 @@ def attach_run_to_message(session: Session, outcome: RetrievalOutcome, message_i
         session.flush()
 
 
+def attach_run_by_public_id(
+    session: Session, run_public_id: str | None, message_id: int
+) -> None:
+    """按检索记录 public_id 回填 message_id。
+
+    图执行把检索结果序列化进 Checkpoint，跨节点/跨进程不再持有 ORM 对象，
+    因此回复消息落库后用 public_id 反查回填。
+    """
+    if not run_public_id:
+        return
+    run = session.scalar(select(RetrievalRun).where(RetrievalRun.public_id == run_public_id))
+    if run is not None:
+        run.message_id = message_id
+        session.flush()
+
+
 def list_runs(
     session: Session, *, limit: int = 50, quality: RetrievalQuality | None = None
 ) -> list[RetrievalRun]:

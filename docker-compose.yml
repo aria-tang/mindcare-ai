@@ -65,6 +65,31 @@ services:
       retries: 10
     networks: [mindcare_net]
 
+  # LangGraph Checkpointer 专用实例（ADR-030）
+  # 必须带 RedisJSON + RediSearch：redis:8 官方镜像已内置；6-alpine 不满足。
+  # 与缓存/队列隔离，且禁止淘汰（Checkpoint 丢失只影响可恢复性，但不应主动淘汰）。
+  redis-checkpoint:
+    image: redis:8-alpine
+    container_name: mindcare-redis-checkpoint
+    restart: unless-stopped
+    logging: *default-logging
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory-policy
+      - noeviction
+    ports:
+      - "127.0.0.1:6390:6379"
+    volumes:
+      - redis_checkpoint_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks: [mindcare_net]
+
   minio:
     image: quay.io/minio/minio:RELEASE.2023-12-20T01-00-02Z
     container_name: mindcare-minio
@@ -162,6 +187,7 @@ services:
 volumes:
   mysql_data:
   redis_data:
+  redis_checkpoint_data:
   minio_data:
   etcd_data:
   milvus_data:

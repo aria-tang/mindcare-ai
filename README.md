@@ -34,9 +34,13 @@ uv run uvicorn apps.api.main:app --reload --port 8000
 |---|---|---|
 | MySQL | 3316 | 3306 |
 | Redis | 6389 | 6379 |
+| Redis（LangGraph Checkpoint） | 6390 | 6379 |
 | MinIO S3 / Console | 9010 / 9011 | 9000 / 9001 |
 | Milvus SDK / 健康检查 | 19540 / 9101 | 19530 / 9091 |
 | Attu（可选 GUI） | 8011 | 3000 |
+
+Checkpoint 实例单独部署（`redis:8-alpine`，内置 RedisJSON + RediSearch，`noeviction`）：
+`redis:6-alpine` 不被 `langgraph-checkpoint-redis` 支持，缓存/队列实例保持不变（ADR-030）。
 
 ```powershell
 docker compose up -d            # 启动 MySQL/Redis/MinIO/etcd/Milvus（全部复用本地已有镜像）
@@ -51,7 +55,7 @@ docker compose --profile tools up -d attu             # 可选：Milvus GUI (loc
 
 ```powershell
 uv run alembic upgrade head     # 空库升级
-uv run alembic current          # 应输出 1b5847b4b347 (head，含知识库/RAG、工具库/推荐、练习会话表)
+uv run alembic current          # 应输出 a9d80a9dfa3b (head，含主图 thread_id)
 ```
 
 ## 鉴权与文件接口（Step 5）
@@ -310,6 +314,37 @@ Milvus 只存向量与必要元数据（Chunk 公共 ID 即主键），可随时
 - 迁移：`b5c969095ac8` → `184d42da7176`（`admin_audit_logs`、`admin_config_versions`、
   `admin_confirmations`）；验收测试见 `tests/test_admin.py`。
 
+## Agent Runtime：LangGraph 主图（§15 / ADR-030）
+
+对话回复不再由执行器写死节点顺序，而是交给 LangGraph 主图（`backend/mindcare/agent_runtime/`）：
+
+```text
+START -> input_safety -（限制）-> safety_response -> END
+                      -（允许）-> assemble_context -> plan_intent
+       -> {memory_retrieval | rag_retrieval}（并行，按需） -> merge_results
+       -> draft_response -> output_safety -> END
+```
+
+- 依赖锁定：`langgraph 1.3.5` / `langgraph-checkpoint 4.4.1` /
+  `langgraph-checkpoint-redis 0.7.0`（`uv.lock` 固定）。
+- Checkpointer：Redis（`CHECKPOINT_REDIS_URL=redis://127.0.0.1:6390/0`，TTL 默认 24 小时）。
+  需要 RedisJSON + RediSearch，故单独起 `redis:8-alpine` 实例；开发机若连不上该实例，
+  进程内降级为内存实现并打印 `agent.checkpointer.redis_unavailable` 告警，
+  生产环境（`APP_ENV=production`）禁止降级，直接失败。
+- `thread_id`：服务端 `uuid4` 生成，写入 `agent_executions.thread_id`（唯一），
+  与 Checkpoint 线程 1:1；客户端不能传线程标识。迁移 `184d42da7176` → `a9d80a9dfa3b`。
+- 职责边界：State 只放服务端注入 ID、路由计划、检索摘要与最终文本；节点各自开短事务、
+  不直接写消息/事件；消息、`agent_execution_events`、终态由 Worker 在流式边界写入
+  （`persist_and_emit` 由事件表承担），因此断线恢复、取消与幂等语义不变。
+- 路由：能力只来自规则式计划并经 `routing.CAPABILITY_NODES` 白名单过滤，
+  零能力直接汇合；检索失败降级为告警，Safety 失败一律 fail-closed。
+- 已知未落地（§15.14 的 L4 及以后）：HITL `interrupt`/`resume`、
+  `authorize_actions`/`execute_actions`、Growth/Practice 与 Care 子图、
+  节点级取消检查、Checkpoint 状态加密与清理任务。详见 ADR-030。
+
+测试：`tests/test_agent_graph.py`（路由白名单、State reducer、节点清单、Checkpointer 选择、
+执行记录 thread_id 与 Checkpoint 可读）。
+
 ## 前端 Web（`apps/web`，阶段 1 骨架 + 登录/对话主线）
 
 `apps/web` 是用户端 React + TypeScript + Vite 工程（对齐总文档第十二、二十部分），当前已接通：
@@ -326,6 +361,9 @@ Milvus 只存向量与必要元数据（Chunk 公共 ID 即主键），可随时
 本地启动（后端 8000、前端 5173，开发代理已把 `/api` 反代到后端）：
 
 ```powershell
+# cd到项目根目录,激活uv环境
+cd mindcare-ai
+.\.venv\Scripts\Activate.ps1
 # 终端 1：后端
 uv run uvicorn apps.api.main:app --port 8000
 # 终端 2：对话回复需要 Worker（Windows 用 solo 池）
@@ -416,11 +454,13 @@ uv run celery -A apps.worker.main:celery_app beat -l info
 | ADR-027 | 练习会话与效果追踪：动作绑定来源状态机、事件追加写幂等、创建门禁、量表口径与统计免责声明 | 已接受（开发期） |
 | ADR-028 | 主动关怀与站内通知：授权/启停双门禁、任务去重键与原子认领、投递前复核、Safety 优先、静默顺延、隐私友好文案 | 已接受（开发期） |
 | ADR-029 | 管理后台治理：RBAC 守卫+拒绝审计、追加式审计、二次确认令牌、会话正文默认不可读、配置版本库与 runtime/drift 对账 | 已接受（开发期） |
+| ADR-030 | LangGraph 主图 + Redis Checkpointer：依赖锁定、`thread_id` 落库、并行检索、开发期内存降级、HITL 未落地 | 已接受（开发期） |
 
 详见 `docs/adr/0001-dev-infra-baseline.md`、`docs/adr/0002-public-id-and-step5-alignment.md`、
 `docs/adr/0003-step6-conversation-sse.md`、`docs/adr/0004-worker-async-and-sequences.md`、
 `docs/adr/0005-maintenance-cleanup.md`、`docs/adr/0006-model-gateway-and-safety.md`、
 `docs/adr/0007-conversation-memory.md`、`docs/adr/0008-knowledge-rag.md`、
 `docs/adr/0009-tools-recommendation.md`、`docs/adr/0010-practice-sessions.md`、
-`docs/adr/0011-proactive-care-notifications.md` 与
-`docs/adr/0012-admin-console-governance.md`。
+`docs/adr/0011-proactive-care-notifications.md`、
+`docs/adr/0012-admin-console-governance.md` 与
+`docs/adr/0013-langgraph-agent-runtime.md`。

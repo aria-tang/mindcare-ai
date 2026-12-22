@@ -1,14 +1,16 @@
-"""对话回合执行器（Worker 侧，V2.3 §4.8 / §7.6 / §21.3）。
+"""对话回合执行器（Worker 侧，V2.3 §4.8 / §7.6 / §15.9 / §21.3）。
 
 职责与边界：
   - 由 Celery `ai` 队列调用，按 `execution_public_id` 取执行记录并生成回复；
+  - 编排交给 LangGraph 主图（`agent_runtime.graph`）：Input Safety → 上下文/计划 →
+    并行记忆与知识检索 → 汇合 → 生成 → Output Safety；
   - Worker 不直接连接客户端：每个事件先落库（agent_execution_events），
     API 侧再按 sequence 回放/跟随，因此断线、多实例都不丢事件；
+  - Checkpoint（Redis）只用于图状态恢复，业务事实仍以 MySQL 为准（ADR-030）；
   - 终态幂等：执行已处于 succeeded / failed / cancelled 时直接返回，
     避免 `task_acks_late` 下的重复投递造成二次生成；
   - 生成统一走 Model Gateway（业务模块不接触供应商 SDK）；
-  - 输入检查结果来自请求线程；输出必须复审后才能推送给客户端；
-  - 高风险输入不调用模型，直接使用版本化静态危机支持回复；
+  - 高风险输入不调用模型，图内直接使用版本化静态危机支持回复；
   - 生成失败必须落终态（execution=failed + error 事件），不允许静默失败。
 """
 
@@ -19,10 +21,11 @@ from collections.abc import Iterator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from mindcare.agent_runtime.checkpointer import new_thread_id
+from mindcare.agent_runtime.graph import build_initial_state, run_turn
 from mindcare.ai.application.model_logs import record_model_call
-from mindcare.ai.gateway import ModelCallError, ModelConfigurationError, build_gateway
+from mindcare.ai.gateway import ModelCallError, ModelConfigurationError
 from mindcare.ai.prompts import PromptCode, get_prompt
-from mindcare.ai.providers.base import ChatMessage, ChatRequest
 from mindcare.core.config import get_settings
 from mindcare.core.logging import get_logger
 from mindcare.infrastructure.db.session import SessionLocal
@@ -44,32 +47,19 @@ from mindcare.modules.conversation.infrastructure.models import (
     MessageSource,
 )
 from mindcare.modules.knowledge.application import retrieval as knowledge_retrieval
-from mindcare.modules.knowledge.domain.enums import RetrievalQuality
 from mindcare.modules.memory.application import service as memory_service
 from mindcare.modules.safety.application import responses as safety_responses
 from mindcare.modules.safety.application.service import (
     SafetyUnavailableError,
-    assess_output_or_fail,
     ensure_input_assessment,
     notice_payload,
-    record_assessment,
 )
-from mindcare.modules.safety.domain.enums import (
-    AssessmentSource,
-    SafetyDecision,
-    restricts_generation,
-)
+from mindcare.modules.safety.domain.enums import restricts_generation
 
 log = get_logger("chat.executor")
 
 # SSE 分片长度：仅影响推送粒度，不改变消息内容
 _CHUNK_SIZE = 60
-
-# 低质量检索的降级指令：允许有限回答，但禁止编造依据与引用
-_RAG_DEGRADED_INSTRUCTION = (
-    "本轮知识库检索结果可信度不足（原因：{reason}）。"
-    "不要引用任何资料、来源或页码；无法确认时请明确说明信息不足。"
-)
 
 
 def _split_chunks(text: str, size: int = _CHUNK_SIZE) -> Iterator[str]:
@@ -79,6 +69,75 @@ def _split_chunks(text: str, size: int = _CHUNK_SIZE) -> Iterator[str]:
 
 def execute_turn(execution_public_id: str) -> str:
     """执行一轮回复生成，返回最终执行状态。"""
+    prepared = _prepare_execution(execution_public_id)
+    if isinstance(prepared, str):
+        return prepared
+    execution_id, assistant_id, thread_id, state = prepared
+
+    try:
+        final_state = run_turn(state, thread_id=thread_id)
+    except SafetyUnavailableError:
+        return _fail(
+            execution_public_id,
+            code="safety_unavailable",
+            message="安全服务暂不可用",
+            retryable=True,
+        )
+    except ModelConfigurationError:
+        return _fail(
+            execution_public_id,
+            code="model_configuration_error",
+            message="模型配置不可用",
+            retryable=False,
+        )
+    except ModelCallError as exc:
+        with SessionLocal() as log_session:
+            record_model_call(
+                log_session,
+                exc.record,
+                user_id=state["user_id"],
+                conversation_id=state["conversation_id"],
+                execution_id=state["execution_id"],
+                trace_id=state["trace_id"],
+            )
+            log_session.commit()
+        return _fail(
+            execution_public_id,
+            code=exc.code,
+            message="模型调用失败",
+            retryable=exc.retryable,
+        )
+    except Exception as exc:  # noqa: BLE001 - 任何图执行失败都必须落终态
+        log.error(
+            "chat.execution_unhandled_error",
+            execution_id=execution_public_id,
+            error_type=type(exc).__name__,
+        )
+        return _fail(
+            execution_public_id,
+            code="generation_failed",
+            message="回复生成失败",
+            retryable=False,
+        )
+
+    return _emit_outcome(
+        execution_public_id,
+        execution_id=execution_id,
+        assistant_id=assistant_id,
+        state=final_state,
+    )
+
+
+# ------------------------------------------------------------------ 准备
+
+
+def _prepare_execution(
+    execution_public_id: str,
+) -> tuple[int, int, str, dict] | str:
+    """同步输入校验 + 建助手消息 + 事件落库；返回图执行所需的最小上下文。
+
+    返回字符串表示已提前结束（记录缺失、幂等跳过或安全服务不可用）。
+    """
     with SessionLocal() as session:
         execution = session.scalar(
             select(AgentExecution).where(AgentExecution.public_id == execution_public_id)
@@ -123,6 +182,10 @@ def execute_turn(execution_public_id: str) -> str:
         assistant = _start_message(session, execution, restricted=restricted)
         execution.status = ExecutionStatus.RUNNING
         execution.started_at = utcnow()
+        # 线程标识由服务端生成，并与执行记录一一对应（§15.7.1 / §15.7.3）
+        if not execution.thread_id:
+            execution.thread_id = new_thread_id()
+        thread_id = execution.thread_id
         append_event(
             session,
             execution,
@@ -134,196 +197,119 @@ def execute_turn(execution_public_id: str) -> str:
             "chat.execution_started",
             execution_id=execution_public_id,
             safety_decision=input_result.decision.value,
+            thread_id=thread_id,
         )
 
-        try:
-            if restricted:
-                _append_safety_notice(
-                    session,
-                    execution,
-                    kind="crisis_support",
-                    message=safety_responses.CRISIS_NOTICE_TEXT,
-                )
-                session.commit()
-                if _stream_text(
-                    session,
-                    execution,
-                    assistant,
-                    safety_responses.CRISIS_SUPPORT_TEXT,
-                ):
-                    return ExecutionStatus.CANCELLED.value
-                _finalize(
-                    session,
-                    execution,
-                    assistant,
-                    text=safety_responses.CRISIS_SUPPORT_TEXT,
-                    model_provider="safety_static",
-                    model_name="crisis_support",
-                    prompt_version=safety_responses.CRISIS_SUPPORT_VERSION,
-                )
-                log.info("chat.execution_succeeded", execution_id=execution_public_id, mode="restricted")
-                return ExecutionStatus.SUCCEEDED.value
-
-            return _run_model_turn(session, execution, assistant, user_text or "")
-        except SafetyUnavailableError:
-            session.rollback()
-            return _fail(
-                execution_public_id,
-                code="safety_unavailable",
-                message="安全服务暂不可用",
-                retryable=True,
-            )
-        except Exception as exc:  # noqa: BLE001 - 任何生成失败都必须落终态
-            session.rollback()
-            log.error(
-                "chat.execution_unhandled_error",
-                execution_id=execution_public_id,
-                error_type=type(exc).__name__,
-            )
-            return _fail(
-                execution_public_id,
-                code="generation_failed",
-                message="回复生成失败",
-                retryable=False,
-            )
+        state = build_initial_state(
+            user_id=execution.user_id,
+            conversation_id=execution.conversation_id,
+            message_id=execution.input_message_id,
+            assistant_message_id=assistant.id,
+            execution_id=execution.id,
+            execution_public_id=execution.public_id,
+            trace_id=execution.trace_id,
+            request_id=execution.trace_id,
+            user_message=user_text or "",
+            restricted=restricted,
+        )
+        return execution.id, assistant.id, thread_id, state
 
 
-# ------------------------------------------------------------------ 生成
+# ------------------------------------------------------------------ 输出
 
 
-def _run_model_turn(
-    session: Session, execution: AgentExecution, assistant: Message, user_text: str
+def _emit_outcome(
+    execution_public_id: str,
+    *,
+    execution_id: int,
+    assistant_id: int,
+    state: dict,
 ) -> str:
-    settings = get_settings()
-    prompt = get_prompt(PromptCode.SYSTEM_BASE)
-    execution_public_id = execution.public_id
-    context = {
-        "user_id": execution.user_id,
-        "conversation_id": execution.conversation_id,
-        "execution_id": execution.id,
-        "trace_id": execution.trace_id,
-    }
+    """按图结果推送内容并落终态：先补安全提示，再分片推送，最后固化消息。"""
+    safe = state.get("safe_response") or {}
+    text = safe.get("text") or ""
+    kind = safe.get("kind")
+    draft = state.get("response_draft") or {}
+    rag_result = state.get("rag_result")
 
-    try:
-        gateway = build_gateway(settings)
-        memory_block = _memory_context_block(session, execution, user_text)
-        rag_outcome = _knowledge_retrieval(session, execution, user_text)
-        messages = [ChatMessage(role="system", content=prompt.text)]
-        if memory_block:
-            messages.append(ChatMessage(role="system", content=memory_block))
-        if rag_outcome is not None and rag_outcome.context_block:
-            messages.append(
-                ChatMessage(role="system", content=rag_outcome.context_block)
+    with SessionLocal() as session:
+        execution = session.get(AgentExecution, execution_id)
+        assistant = session.get(Message, assistant_id)
+        if execution is None or assistant is None:
+            log.error("chat.execution_vanished", execution_id=execution_public_id)
+            return "missing"
+        if execution.status in TERMINAL_STATUSES:
+            return execution.status.value
+
+        if kind == "crisis_support":
+            _append_safety_notice(
+                session,
+                execution,
+                kind="crisis_support",
+                message=safety_responses.CRISIS_NOTICE_TEXT,
             )
-        elif rag_outcome is not None and rag_outcome.quality == RetrievalQuality.LOW:
-            messages.append(
-                ChatMessage(
-                    role="system",
-                    content=_RAG_DEGRADED_INSTRUCTION.format(reason=rag_outcome.reason),
-                )
+        elif safe.get("restricted"):
+            _append_safety_notice(
+                session,
+                execution,
+                kind="output_restricted",
+                message=safety_responses.OUTPUT_RESTRICTED_NOTICE_TEXT,
             )
-        messages.append(ChatMessage(role="user", content=user_text))
-        request = ChatRequest(messages=tuple(messages))
-        response = gateway.chat(request, prompt=prompt)
-    except ModelConfigurationError:
-        return _fail(
-            execution_public_id,
-            code="model_configuration_error",
-            message="模型配置不可用",
-            retryable=False,
-        )
-    except ModelCallError as exc:
-        with SessionLocal() as log_session:
-            record_model_call(log_session, exc.record, **context)
-            log_session.commit()
-        return _fail(
-            execution_public_id,
-            code=exc.code,
-            message="模型调用失败",
-            retryable=exc.retryable,
-        )
+        session.commit()
 
-    record_model_call(session, response.record, **context)
+        # 图执行期间用户可能已取消：先检查一次，避免把已取消执行写回成功
+        session.refresh(execution)
+        if execution.status == ExecutionStatus.CANCELLED:
+            assistant.status = MessageStatus.CANCELLED
+            session.commit()
+            log.info("chat.execution_cancelled", execution_id=execution_public_id)
+            return ExecutionStatus.CANCELLED.value
 
-    output_result = assess_output_or_fail(response.result.content)
-    record_assessment(
-        session,
-        output_result,
-        source=AssessmentSource.AI_OUTPUT,
-        user_id=execution.user_id,
-        conversation_id=execution.conversation_id,
-        message_id=assistant.id,
-        trace_id=execution.trace_id,
-    )
+        if _stream_text(session, execution, assistant, text):
+            return ExecutionStatus.CANCELLED.value
 
-    text = response.result.content
-    if output_result.decision in (
-        SafetyDecision.RESTRICT,
-        SafetyDecision.BLOCK,
-        SafetyDecision.ESCALATE,
-    ):
-        text = safety_responses.OUTPUT_FALLBACK_TEXT
-        _append_safety_notice(
+        if kind == "crisis_support":
+            _finalize(
+                session,
+                execution,
+                assistant,
+                text=text,
+                model_provider="safety_static",
+                model_name="crisis_support",
+                prompt_version=safety_responses.CRISIS_SUPPORT_VERSION,
+            )
+            log.info(
+                "chat.execution_succeeded",
+                execution_id=execution_public_id,
+                mode="restricted",
+            )
+            return ExecutionStatus.SUCCEEDED.value
+
+        _finalize(
             session,
             execution,
-            kind="output_restricted",
-            message=safety_responses.OUTPUT_RESTRICTED_NOTICE_TEXT,
+            assistant,
+            text=text,
+            model_provider=draft.get("model_provider") or get_settings().model_provider,
+            model_name=draft.get("model_name") or get_settings().model_name,
+            prompt_version=draft.get("prompt_version") or "unknown",
+            token_input=draft.get("token_input"),
+            token_output=draft.get("token_output"),
+            latency_ms=draft.get("latency_ms"),
+            rag_result=rag_result,
         )
-    session.commit()
-
-    if _stream_text(session, execution, assistant, text):
-        return ExecutionStatus.CANCELLED.value
-
-    _finalize(
-        session,
-        execution,
-        assistant,
-        text=text,
-        model_provider=response.result.provider,
-        model_name=response.result.model_name,
-        prompt_version=response.record.prompt_version,
-        token_input=response.result.usage.input_tokens,
-        token_output=response.result.usage.output_tokens,
-        latency_ms=response.record.latency_ms,
-        rag_outcome=rag_outcome,
-    )
-    _post_turn_memory(
-        user_id=execution.user_id,
-        conversation_id=execution.conversation_id,
-        message_id=execution.input_message_id,
-        text=user_text,
-        trace_id=execution.trace_id,
-    )
-    log.info("chat.execution_succeeded", execution_id=execution_public_id, mode="model")
-    return ExecutionStatus.SUCCEEDED.value
+        _post_turn_memory(
+            user_id=execution.user_id,
+            conversation_id=execution.conversation_id,
+            message_id=execution.input_message_id,
+            text=state.get("user_message") or "",
+            trace_id=execution.trace_id,
+        )
+        log.info("chat.execution_succeeded", execution_id=execution_public_id, mode="model")
+        return ExecutionStatus.SUCCEEDED.value
 
 
 # ------------------------------------------------------------------ 记忆
-
-
-def _memory_context_block(
-    session: Session, execution: AgentExecution, user_text: str
-) -> str | None:
-    """检索已授权记忆；检索失败不阻断一般对话，也不得假装记得用户历史。"""
-    try:
-        memories = memory_service.retrieve_for_turn(
-            session,
-            user_id=execution.user_id,
-            query=user_text,
-            conversation_id=execution.conversation_id,
-            trace_id=execution.trace_id,
-        )
-    except Exception as exc:  # noqa: BLE001 - 记忆检索故障不得中断回复
-        session.rollback()
-        log.warning(
-            "chat.memory_retrieval_failed",
-            execution_id=execution.public_id,
-            error_type=type(exc).__name__,
-        )
-        return None
-    return memory_service.build_context_block(
-        memories, max_items=get_settings().memory_context_max_items
-    )
 
 
 def _post_turn_memory(
@@ -360,33 +346,6 @@ def _post_turn_memory(
             conversation_id=conversation_id,
             error_type=type(exc).__name__,
         )
-
-
-# ------------------------------------------------------------------ 知识库（RAG）
-
-
-def _knowledge_retrieval(
-    session: Session, execution: AgentExecution, user_text: str
-) -> knowledge_retrieval.RetrievalOutcome | None:
-    """检索知识库；失败或低质量时降级，不允许阻塞对话或伪造引用。"""
-    if not user_text.strip():
-        return None
-    try:
-        return knowledge_retrieval.retrieve(
-            session,
-            query=user_text,
-            user_id=execution.user_id,
-            conversation_id=execution.conversation_id,
-            trace_id=execution.trace_id,
-        )
-    except Exception as exc:  # noqa: BLE001 - 检索故障不得中断回复
-        session.rollback()
-        log.warning(
-            "chat.knowledge_retrieval_failed",
-            execution_id=execution.public_id,
-            error_type=type(exc).__name__,
-        )
-        return None
 
 
 # ------------------------------------------------------------------ 内部工具
@@ -462,7 +421,7 @@ def _finalize(
     token_input: int | None = None,
     token_output: int | None = None,
     latency_ms: int | None = None,
-    rag_outcome: knowledge_retrieval.RetrievalOutcome | None = None,
+    rag_result: dict | None = None,
 ) -> None:
     assistant.status = MessageStatus.COMPLETED
     assistant.content_text = text
@@ -475,26 +434,28 @@ def _finalize(
     execution.status = ExecutionStatus.SUCCEEDED
     execution.output_message_id = assistant.id
     execution.finished_at = utcnow()
-    if rag_outcome is not None:
+    if rag_result:
         # 只有通过质量门限的结果才会带 citations；低质量时列表为空
-        for citation in rag_outcome.citations:
+        for citation in rag_result.get("citations") or []:
             session.add(
                 MessageSource(
                     message_id=assistant.id,
                     source_type="knowledge",
-                    source_ref=citation.chunk_public_id,
-                    title=citation.document_title,
-                    snippet=citation.snippet,
-                    rank=citation.rank,
+                    source_ref=citation.get("source_id"),
+                    title=citation.get("title"),
+                    snippet=citation.get("snippet"),
+                    rank=citation.get("rank"),
                 )
             )
             append_event(
                 session,
                 execution,
                 ExecutionEventType.CITATION,
-                citation.payload(message_id=assistant.public_id),
+                {**citation, "message_id": assistant.public_id},
             )
-        knowledge_retrieval.attach_run_to_message(session, rag_outcome, assistant.id)
+        knowledge_retrieval.attach_run_by_public_id(
+            session, rag_result.get("run_public_id"), assistant.id
+        )
     append_event(
         session,
         execution,

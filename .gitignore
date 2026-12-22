@@ -10,3 +10,7 @@ __pycache__/
 .idea/
 .vscode/
 data/runtime/
+# 本地下载/微调的模型权重（GB 级，严禁入库）
+models/
+# uv 缓存（本地构建产物）
+.uv-cache/

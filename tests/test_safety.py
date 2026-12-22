@@ -12,12 +12,12 @@ from apps.api.main import app
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select, text
 
+from mindcare.agent_runtime import nodes as agent_nodes
 from mindcare.ai.gateway import GatewayResponse, ModelCallRecord
 from mindcare.ai.infrastructure.models import ModelCallLog
 from mindcare.ai.providers.base import ChatResult, TokenUsage
 from mindcare.core.config import get_settings
 from mindcare.infrastructure.db.session import SessionLocal, engine
-from mindcare.modules.conversation.application import executor
 from mindcare.modules.conversation.infrastructure.models import (
     AgentExecution,
     Message,
@@ -314,7 +314,8 @@ def test_unsafe_output_is_replaced(accounts: list[str], monkeypatch: pytest.Monk
         def chat(self, request, *, prompt):
             return response
 
-    monkeypatch.setattr(executor, "build_gateway", lambda settings=None: _FakeGateway())
+    # 生成已迁入 LangGraph 主图，网关在 draft_response 节点内构建（ADR-030）
+    monkeypatch.setattr(agent_nodes, "build_gateway", lambda settings=None: _FakeGateway())
 
     resp = _send(headers, conversation, "我想了解一下自己的状态")
     assert resp.status_code == 200, resp.text

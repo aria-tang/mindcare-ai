@@ -77,6 +77,8 @@ class AgentExecution(IdMixin, TimestampMixin, Base):
     )
     graph_name: Mapped[str] = mapped_column(String(80), nullable=False)
     graph_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    # LangGraph 执行线程标识：服务端生成的 UUID，1:1 对应 Checkpoint 线程（ADR-030）
+    thread_id: Mapped[str | None] = mapped_column(String(36), nullable=True, unique=True)
     status: Mapped[ExecutionStatus] = mapped_column(
         _enum(ExecutionStatus, "execution_status"),
         nullable=False,

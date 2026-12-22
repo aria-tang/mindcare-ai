@@ -20,6 +20,8 @@ from uuid import uuid4
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from mindcare.agent_runtime.checkpointer import new_thread_id
+from mindcare.agent_runtime.graph import GRAPH_NAME, GRAPH_VERSION
 from mindcare.infrastructure.db.session import SessionLocal
 from mindcare.modules.conversation.application.sse import format_event
 from mindcare.modules.conversation.domain.enums import (
@@ -52,8 +54,6 @@ from mindcare.modules.safety.domain.enums import AssessmentSource
 
 MAX_CONTENT_LENGTH = 4000
 MAX_ATTACHMENTS = 5
-GRAPH_NAME = "mindcare_chat"
-GRAPH_VERSION = "v1"
 TERMINAL_STATUSES = {
     ExecutionStatus.SUCCEEDED,
     ExecutionStatus.FAILED,
@@ -260,6 +260,8 @@ def prepare_turn(
         input_message_id=user_message.id,
         graph_name=GRAPH_NAME,
         graph_version=GRAPH_VERSION,
+        # 服务端生成的执行线程标识（与 LangGraph Checkpoint 一一对应，ADR-030）
+        thread_id=new_thread_id(),
         status=ExecutionStatus.QUEUED,
         trace_id=uuid4().hex,
     )
