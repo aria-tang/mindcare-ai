@@ -11,7 +11,7 @@
 ## 快速开始
 
 ```powershell
-cd "e:\2627_seek_job\项目\Mindcare Agent\Project\mindcare-ai"
+cd "\Mindcare Agent\Project\mindcare-ai"
 
 # 安装 Python 3.13 并同步依赖（首次会自动下载 Python 3.13）
 uv python install 3.13
@@ -98,20 +98,29 @@ SSE 事件：`message_start` / `content_delta` / `citation` / `safety_notice` / 
 事件先落库再推送，因此任何时刻断开都能按序列重放（ADR-011）。
 
 注意：`citation` 只在知识检索质量为 `ok/high` 且已索引到 Milvus 时产生（阶段 7）；
-回复由 Model Gateway 的本地 stub 适配器生成，未接入真实大模型（ADR-019）。
+回复由 Model Gateway 调用 `.env` 配置的真实模型生成（ADR-0014）。
 
 ## 模型网关与 Safety（Step 7 / 阶段 5）
 
 - 业务模块只调用 `mindcare.ai.gateway.ModelGateway`；Provider 登记在
-  `backend/mindcare/ai/providers/`，当前仅 `stub`（无网络、确定性输出）。
+  `backend/mindcare/ai/providers/`：默认 `deepseek`（OpenAI-compatible，ADR-0014），
+  `stub` 仅用于单元测试与离线回退。
   配置项：`MODEL_PROVIDER` / `MODEL_PROFILE` / `MODEL_NAME` / `MODEL_VERSION` /
   `MODEL_TIMEOUT_SECONDS` / `MODEL_MAX_ATTEMPTS` / `MODEL_RETRY_BACKOFF_SECONDS`。
+- 真实模型凭证沿用本地 `.env` 既有变量名：`DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL` /
+  `DEEPSEEK_MODEL`（`MODEL_NAME` 留空时回落到 `DEEPSEEK_MODEL`）。
+  密钥只从环境/Secret 注入，代码、日志、接口与调用记录都不包含其值。
 - 超时、有限重试（仅超时/限流/不可用）、错误分类由 Gateway 统一处理；
-  未登记 Provider 直接落 `model_configuration_error`，不静默降级。
+  未登记 Provider 或 `deepseek` 缺少凭证直接落 `model_configuration_error`，
+  不静默降级为 `stub`。
+- 多轮上下文：`draft_response` 注入本会话最近 `CONVERSATION_HISTORY_MAX_MESSAGES`
+  条历史（受 `CONVERSATION_HISTORY_MAX_CHARS` 限制）；历史只在请求内读取，
+  不写入 AgentState / Checkpoint。
 - Prompt 模板在 `backend/mindcare/ai/prompts/*.md`，版本写在文件头；
   当前系统模板为 `SYSTEM_BASE@2026.12.1`，版本号写入消息与调用日志。
 - 每次模型调用（含失败）写 `model_call_logs`：Provider、模型版本、Prompt 版本、
   Token、延迟、尝试次数、错误码；不存 Prompt 正文与用户消息。
+- 测试通过 `tests/conftest.py` 强制 `MODEL_PROVIDER=stub`，测试进程永不外呼真实模型。
 - Safety 输入检查在请求线程内同步执行：检查异常返回 **503 `safety_unavailable`**
   （`retryable=true`），不产生消息、不消耗幂等键。
 - 输入命中 S3/S4：跳过模型，返回静态危机支持文案 + `safety_notice(category=crisis_support)`；
@@ -455,6 +464,7 @@ uv run celery -A apps.worker.main:celery_app beat -l info
 | ADR-028 | 主动关怀与站内通知：授权/启停双门禁、任务去重键与原子认领、投递前复核、Safety 优先、静默顺延、隐私友好文案 | 已接受（开发期） |
 | ADR-029 | 管理后台治理：RBAC 守卫+拒绝审计、追加式审计、二次确认令牌、会话正文默认不可读、配置版本库与 runtime/drift 对账 | 已接受（开发期） |
 | ADR-030 | LangGraph 主图 + Redis Checkpointer：依赖锁定、`thread_id` 落库、并行检索、开发期内存降级、HITL 未落地 | 已接受（开发期） |
+| ADR-0014（Phase 1） | 默认 Provider 切为 DeepSeek（OpenAI-compatible），凭证缺失显式失败，多轮历史按条数/字数注入 | 已接受 |
 
 详见 `docs/adr/0001-dev-infra-baseline.md`、`docs/adr/0002-public-id-and-step5-alignment.md`、
 `docs/adr/0003-step6-conversation-sse.md`、`docs/adr/0004-worker-async-and-sequences.md`、
@@ -462,5 +472,6 @@ uv run celery -A apps.worker.main:celery_app beat -l info
 `docs/adr/0007-conversation-memory.md`、`docs/adr/0008-knowledge-rag.md`、
 `docs/adr/0009-tools-recommendation.md`、`docs/adr/0010-practice-sessions.md`、
 `docs/adr/0011-proactive-care-notifications.md`、
-`docs/adr/0012-admin-console-governance.md` 与
-`docs/adr/0013-langgraph-agent-runtime.md`。
+`docs/adr/0012-admin-console-governance.md`、
+`docs/adr/0013-langgraph-agent-runtime.md` 与
+`docs/adr/0014-real-llm-provider.md`。

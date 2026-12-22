@@ -80,14 +80,19 @@ class ModelCallError(RuntimeError):
 
 
 def build_gateway(settings: Settings | None = None) -> ModelGateway:
-    """按配置组装 Gateway；配置错误直接抛错（不静默降级）。"""
+    """按配置组装 Gateway；配置错误直接抛错（不静默降级为 stub）。
+
+    ADR-0014：默认 Provider 为真实模型；凭证缺失属部署配置错误，必须在调用前显式失败。
+    """
     current = settings or get_settings()
     provider_cls = PROVIDERS.get(current.model_provider)
     if provider_cls is None:
         raise ModelConfigurationError(f"未登记的模型 Provider: {current.model_provider}")
-    provider: ChatProvider = provider_cls(
-        model_name=current.model_name, model_version=current.model_version
-    )
+    if current.model_provider == "deepseek" and not current.deepseek_api_key.strip():
+        raise ModelConfigurationError(
+            f"缺少模型凭证：环境变量 {current.model_credential_reference} 未配置"
+        )
+    provider: ChatProvider = provider_cls.from_settings(current)
     return ModelGateway(
         provider,
         profile=current.model_profile,

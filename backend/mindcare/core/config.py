@@ -76,15 +76,26 @@ class Settings(BaseSettings):
     outbox_max_attempts: int = 5
     outbox_backoff_base_seconds: float = 5.0
 
-    # Model Gateway（阶段 5：仅本地 stub 适配器，不调用外部模型）
-    model_provider: str = "stub"
+    # Model Gateway（ADR-0014：默认使用真实模型，stub 仅用于单元测试）
+    model_provider: str = "deepseek"
     model_profile: str = "conversation_default"
-    model_name: str = "mindcare-stub-v0"
+    # 留空表示使用 Provider 自身的默认模型名（deepseek → `deepseek_model`）
+    model_name: str = ""
     model_version: str = "2026.12"
-    model_timeout_seconds: float = 20.0
+    model_timeout_seconds: float = 60.0
     model_max_attempts: int = 2
-    model_retry_backoff_seconds: float = 0.2
-    model_credential_reference: str = "CHANGE_ME"
+    model_retry_backoff_seconds: float = 0.5
+    model_credential_reference: str = "DEEPSEEK_API_KEY"
+
+    # 真实模型接入（DeepSeek OpenAI-compatible）
+    # 密钥只从环境/Secret 注入；禁止写入代码、日志、测试输出或仓库
+    deepseek_api_key: str = ""
+    deepseek_base_url: str = "https://api.deepseek.com"
+    deepseek_model: str = "deepseek-chat"
+
+    # 多轮上下文：仅注入最近若干条历史，控制 Token 与隐私暴露面
+    conversation_history_max_messages: int = 10
+    conversation_history_max_chars: int = 4000
 
     # Conversation Memory（阶段 6：规则式提取 + MySQL 关键词检索；Milvus 在阶段 7）
     memory_auto_save_normal: bool = True
@@ -134,6 +145,15 @@ class Settings(BaseSettings):
     @property
     def allowed_extensions(self) -> set[str]:
         return {item.strip().lower() for item in self.upload_allowed_extensions.split(",") if item.strip()}
+
+    @property
+    def effective_model_name(self) -> str:
+        """实际生效的模型名：显式配置优先，否则回落到 Provider 默认模型名。"""
+        if self.model_name.strip():
+            return self.model_name.strip()
+        if self.model_provider == "deepseek":
+            return self.deepseek_model
+        return "mindcare-stub-v0"
 
     @property
     def is_production(self) -> bool:

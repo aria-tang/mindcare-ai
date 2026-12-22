@@ -13,15 +13,18 @@ from __future__ import annotations
 
 import time
 
+from sqlalchemy import select
+
 from mindcare.agent_runtime.routing import CAPABILITY_NODES
 from mindcare.agent_runtime.state import AgentState
 from mindcare.ai.application.model_logs import record_model_call
 from mindcare.ai.gateway import build_gateway
 from mindcare.ai.prompts import PromptCode, get_prompt
 from mindcare.ai.providers.base import ChatMessage, ChatRequest
-from mindcare.core.config import get_settings
+from mindcare.core.config import Settings, get_settings
 from mindcare.core.logging import get_logger
 from mindcare.infrastructure.db.session import SessionLocal
+from mindcare.modules.conversation.infrastructure.models import Message
 from mindcare.modules.knowledge.application import retrieval as knowledge_retrieval
 from mindcare.modules.knowledge.domain.enums import RetrievalQuality
 from mindcare.modules.memory.application import service as memory_service
@@ -273,13 +276,71 @@ def merge_results(state: AgentState) -> dict:
     }
 
 
+_HISTORY_ROLES = {"user", "assistant"}
+
+
+def _load_history(state: AgentState, settings: Settings) -> list[ChatMessage]:
+    """读取本会话最近历史（排除当前回合的输入消息与输出占位消息）。
+
+    故障时不阻断本轮回复：返回空历史，仅记告警。
+    """
+    limit = max(0, settings.conversation_history_max_messages)
+    if limit <= 0:
+        return []
+    excluded = {
+        value
+        for value in (state.get("message_id"), state.get("assistant_message_id"))
+        if value is not None
+    }
+    stmt = (
+        select(Message)
+        .where(Message.conversation_id == state["conversation_id"])
+        .where(Message.content_text.is_not(None))
+        .order_by(Message.sequence.desc())
+        .limit(limit + len(excluded))
+    )
+    try:
+        with SessionLocal() as session:
+            rows = list(session.scalars(stmt))
+    except Exception as exc:  # noqa: BLE001 - 历史读取故障不阻断生成
+        log.warning(
+            "agent.node.history_failed",
+            execution_id=state["execution_public_id"],
+            error_type=type(exc).__name__,
+        )
+        return []
+
+    history: list[ChatMessage] = []
+    used_chars = 0
+    for row in rows:  # 已按时间倒序，从最近一条往前取
+        if row.id in excluded:
+            continue
+        role = row.role.value if hasattr(row.role, "value") else str(row.role)
+        text = (row.content_text or "").strip()
+        if not text or role not in _HISTORY_ROLES:
+            continue
+        if used_chars + len(text) > settings.conversation_history_max_chars:
+            break
+        used_chars += len(text)
+        history.append(ChatMessage(role=role, content=text))
+        if len(history) >= limit:
+            break
+    history.reverse()
+    return history
+
+
 def draft_response(state: AgentState) -> dict:
-    """调用 Model Gateway 生成回复草稿；失败向上抛，由执行器统一落终态。"""
+    """调用 Model Gateway 生成回复草稿；失败向上抛，由执行器统一落终态。
+
+    多轮上下文：只注入本会话最近若干条历史（条数与总字数受配置约束），
+    历史在节点内短事务读取，不写入 State/Checkpoint，避免敏感正文进入快照。
+    """
     settings = get_settings()
     prompt = get_prompt(PromptCode.SYSTEM_BASE)
     messages = [ChatMessage(role="system", content=prompt.text)]
     for block in (state.get("merged_context") or {}).get("system_blocks") or []:
         messages.append(ChatMessage(role="system", content=block))
+    messages.extend(_load_history(state, settings))
     messages.append(ChatMessage(role="user", content=state["user_message"]))
 
     started = time.monotonic()

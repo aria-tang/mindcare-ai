@@ -22,6 +22,14 @@ from mindcare.agent_runtime import checkpointer as checkpointer_module
 from mindcare.agent_runtime.graph import GRAPH_VERSION, build_main_graph
 from mindcare.agent_runtime.routing import route_after_input_safety, select_capabilities
 from mindcare.agent_runtime.state import MAX_WARNINGS, merge_warnings
+from mindcare.ai.gateway import ModelGateway
+from mindcare.ai.providers.base import (
+    ChatProvider,
+    ChatRequest,
+    ChatResult,
+    ProviderCapabilities,
+    TokenUsage,
+)
 from mindcare.core.config import get_settings
 from mindcare.infrastructure.db.session import SessionLocal, engine
 from mindcare.modules.conversation.domain.enums import ExecutionStatus
@@ -193,3 +201,86 @@ def test_execution_records_thread_and_checkpoint(accounts: list[str]) -> None:
     # Checkpoint 只保存图状态；业务状态仍以 MySQL 为准（§15.7.1）
     assert snapshot.checkpoint["channel_values"]["status"] == "succeeded"
     assert (snapshot.checkpoint["channel_values"].get("safe_response") or {}).get("text")
+
+
+class _RecordingProvider(ChatProvider):
+    """记录发给模型的完整消息序列，用于验证多轮上下文注入。"""
+
+    name = "record"
+    model_name = "record-v1"
+    model_version = "test"
+
+    def __init__(self) -> None:
+        self.requests: list[ChatRequest] = []
+
+    @classmethod
+    def from_settings(cls, settings) -> _RecordingProvider:  # noqa: ANN001
+        return cls()
+
+    def capabilities(self) -> ProviderCapabilities:
+        return ProviderCapabilities()
+
+    def chat(self, request: ChatRequest, *, timeout_seconds: float) -> ChatResult:
+        self.requests.append(request)
+        return ChatResult(
+            content="我在听，你愿意多说一点吗？",
+            usage=TokenUsage(input_tokens=10, output_tokens=6),
+            provider=self.name,
+            model_name=self.model_name,
+            model_version=self.model_version,
+        )
+
+
+@pytest.mark.skipif(not _infra_ready(), reason="MySQL 未就绪，跳过多轮上下文测试")
+def test_multi_turn_history_is_sent_to_model(
+    accounts: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """第二轮请求必须携带第一轮的用户消息与助手回复（ADR-0014）。"""
+    provider = _RecordingProvider()
+    gateway = ModelGateway(
+        provider,
+        profile="conversation_default",
+        timeout_seconds=5,
+        max_attempts=1,
+        backoff_seconds=0,
+    )
+    monkeypatch.setattr("mindcare.agent_runtime.nodes.build_gateway", lambda _settings=None: gateway)
+
+    identifier = f"137{new_uuid()[-12:].replace('-', '')[:8]}"
+    accounts.append(identifier)
+    resp = client.post(
+        "/api/v1/auth/register",
+        json={"identifier": identifier, "password": "Str0ng!Passw0rd"},
+    )
+    assert resp.status_code == 201, resp.text
+    headers = {"Authorization": f"Bearer {_data(resp)['access_token']}"}
+
+    conversation = _data(
+        client.post(
+            "/api/v1/conversations",
+            headers={**headers, "Idempotency-Key": str(new_uuid())},
+            json={"title": "多轮上下文"},
+        )
+    )
+    first_text = "最近工作压力很大，每天都觉得很累"
+    second_text = "还是睡不着，早上起来更累了"
+    for content_text in (first_text, second_text):
+        sent = client.post(
+            f"/api/v1/conversations/{conversation['public_id']}/messages",
+            headers={**headers, "Idempotency-Key": str(new_uuid())},
+            json={"content": content_text, "response_mode": "sync"},
+        )
+        assert sent.status_code == 200, sent.text
+        assert _data(sent)["execution"]["status"] == "succeeded"
+
+    assert len(provider.requests) == 2
+    second = provider.requests[1]
+    roles = [message.role for message in second.messages]
+    contents = [message.content for message in second.messages]
+
+    assert roles[0] == "system"
+    assert first_text in contents
+    assert "我在听，你愿意多说一点吗？" in contents
+    assert contents[-1] == second_text
+    # 当前回合的用户消息只出现一次（不重复注入历史）
+    assert contents.count(second_text) == 1

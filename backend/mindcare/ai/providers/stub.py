@@ -17,6 +17,7 @@ from mindcare.ai.providers.base import (
     ProviderErrorClass,
     TokenUsage,
 )
+from mindcare.core.config import Settings
 
 
 class StubChatProvider(ChatProvider):
@@ -25,6 +26,11 @@ class StubChatProvider(ChatProvider):
     def __init__(self, *, model_name: str = "mindcare-stub-v0", model_version: str = "2026.12") -> None:
         self.model_name = model_name
         self.model_version = model_version
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> StubChatProvider:
+        """仅供单元测试/离线回退使用，不是默认运行 Provider（ADR-0014）。"""
+        return cls(model_name=settings.effective_model_name, model_version=settings.model_version)
 
     def capabilities(self) -> ProviderCapabilities:
         return ProviderCapabilities(chat=True, embedding=False, rerank=False)

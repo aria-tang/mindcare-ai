@@ -256,7 +256,7 @@ def test_benign_turn_records_model_call(accounts: list[str]) -> None:
             )
         )
         assert assistant.model_provider == settings.model_provider
-        assert assistant.model_name == settings.model_name
+        assert assistant.model_name == settings.effective_model_name
         assert assistant.token_output and assistant.token_output > 0
         assert assistant.latency_ms is not None
         assert assistant.prompt_version == "SYSTEM_BASE@2026.12.1"

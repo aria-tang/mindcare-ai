@@ -55,12 +55,16 @@ def _runtime_model() -> dict:
     return {
         "profile": settings.model_profile,
         "provider": settings.model_provider,
-        "model_name": settings.model_name,
+        "model_name": settings.effective_model_name,
         "model_version": settings.model_version,
         "timeout_seconds": settings.model_timeout_seconds,
         "max_attempts": settings.model_max_attempts,
         "retry_backoff_seconds": settings.model_retry_backoff_seconds,
         "credential_reference": settings.model_credential_reference,
+        # 只暴露"是否已配置"，永不返回凭证值
+        "credential_configured": bool(settings.deepseek_api_key.strip())
+        if settings.model_provider == "deepseek"
+        else True,
         "source": "env",
     }
 

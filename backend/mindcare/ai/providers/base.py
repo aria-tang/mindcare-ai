@@ -8,7 +8,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from mindcare.core.config import Settings
 
 
 class ProviderErrorClass(StrEnum):
@@ -85,6 +88,11 @@ class ChatProvider(Protocol):
     name: str
     model_name: str
     model_version: str
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> ChatProvider:
+        """按运行配置装配适配器；配置缺失时抛错，禁止静默降级。"""
+        ...
 
     def capabilities(self) -> ProviderCapabilities: ...
 
