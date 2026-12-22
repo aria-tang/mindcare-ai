@@ -11,7 +11,7 @@
 ## 快速开始
 
 ```powershell
-cd "e:\2627_seek_job\项目\Mindcare Agent\Project\mindcare-ai"
+cd "\Mindcare Agent\Project\mindcare-ai"
 
 # 安装 Python 3.13 并同步依赖（首次会自动下载 Python 3.13）
 uv python install 3.13
