@@ -51,7 +51,7 @@ docker compose --profile tools up -d attu             # 可选：Milvus GUI (loc
 
 ```powershell
 uv run alembic upgrade head     # 空库升级
-uv run alembic current          # 应输出 1d6489b66cb9 (head，含知识库/RAG 表)
+uv run alembic current          # 应输出 1b5847b4b347 (head，含知识库/RAG、工具库/推荐、练习会话表)
 ```
 
 ## 鉴权与文件接口（Step 5）
@@ -215,6 +215,30 @@ Milvus 只存向量与必要元数据（Chunk 公共 ID 即主键），可随时
 - 当前仅 `knowledge.search`、`practice.recommend` 有内部 handler；T2/T3 示例工具
   未实现执行器时批准后明确 `failed(handler_missing)`。
 
+## Practice 与效果追踪（Step 11 / 阶段 9）
+
+练习会话全链路：创建（门禁）-> 开始/暂停/继续/完成/跳过/放弃 -> 过程事件 -> 反馈 ->
+历史统计 -> 导出（ADR-027）。
+
+- 用户接口（均限本人数据）：`POST /api/v1/practice/sessions`、`GET /sessions`、
+  `GET /sessions/{id}`、`POST /sessions/{id}/start|pause|resume|complete|skip|abandon`、
+  `POST /sessions/{id}/steps`、`POST /sessions/{id}/feedback`、
+  `GET /sessions/stats`、`GET /sessions/export`、`GET /practice/scales`。
+- 创建门禁：工具 `published` + 版本 `approved` + `confirmed=true` + 未命中禁忌/缺失授权，
+  否则 422（`practice_tool_unavailable` / `practice_confirmation_required` /
+  `practice_contraindicated`）；跨用户一律 404（不区分不存在与越权）。
+- 状态机：`pending -> in_progress -> paused <-> in_progress -> completed/skipped/abandoned`；
+  动作绑定来源状态（如 resume 仅能从 paused），终态后拒绝；重复完成幂等返回既有终态，
+  不重复写事件、不累加版本。
+- 过程事件 `practice_session_events` 追加写，`(session_id, event_key)` 唯一保证重放幂等；
+  步骤事件 `STEP_STARTED/STEP_COMPLETED` 仅在 `in_progress` 可写。
+- 反馈量表（1–5，方向见 `GET /practice/scales`）：有用性、难度、练习前后心情、是否愿意再练；
+  每会话一份可更新；**自评变化不等同临床疗效或因果证明**。
+- 历史统计按工具聚合，返回 `period`、`sample_size` 与固定免责声明；默认最近 30 天，
+  **不输出疗效结论**；导出为本人 JSON 记录，附时间范围。
+- 说明：文档 §5.2 的 `practice_step_records / practice_progress` 不单独建表，
+  分别由过程事件与实时聚合承载（ADR-027）。
+
 ## Worker 异步执行（ADR-015 / ADR-016 / ADR-017）
 
 回复生成不在请求内执行，而是投递到 Celery `ai` 队列，由独立 Worker 消费：
@@ -289,9 +313,10 @@ uv run celery -A apps.worker.main:celery_app beat -l info
 | ADR-024 | 摄取只写 MySQL + Outbox，发布器/对账驱动 Milvus；质量 ok/high 才写引用；死信告警 | 已接受（开发期） |
 | ADR-025 | 工具库与推荐口径：分层审核发布、候选=published+approved、Safety/禁忌/拒绝抑制过滤、理由码与策略版本、离线评估集 | 已接受（开发期） |
 | ADR-026 | 工具执行门禁：白名单 + T0–T4 风险分级 + T2/T3 审批 + T4 拒绝，禁止未注册工具与任意 SQL/Shell/URL | 已接受（开发期） |
+| ADR-027 | 练习会话与效果追踪：动作绑定来源状态机、事件追加写幂等、创建门禁、量表口径与统计免责声明 | 已接受（开发期） |
 
 详见 `docs/adr/0001-dev-infra-baseline.md`、`docs/adr/0002-public-id-and-step5-alignment.md`、
 `docs/adr/0003-step6-conversation-sse.md`、`docs/adr/0004-worker-async-and-sequences.md`、
 `docs/adr/0005-maintenance-cleanup.md`、`docs/adr/0006-model-gateway-and-safety.md`、
-`docs/adr/0007-conversation-memory.md`、`docs/adr/0008-knowledge-rag.md` 与
-`docs/adr/0009-tools-recommendation.md`。
+`docs/adr/0007-conversation-memory.md`、`docs/adr/0008-knowledge-rag.md`、
+`docs/adr/0009-tools-recommendation.md` 与 `docs/adr/0010-practice-sessions.md`。

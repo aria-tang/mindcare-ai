@@ -46,6 +46,11 @@ from mindcare.modules.memory.infrastructure.models import (
 )
 from mindcare.modules.platform.idempotency import IdempotencyKey
 from mindcare.modules.platform.outbox import OutboxEvent
+from mindcare.modules.practice.infrastructure.models import (
+    PracticeFeedback,
+    PracticeSession,
+    PracticeSessionEvent,
+)
 from mindcare.modules.safety.infrastructure.models import SafetyAssessment
 from mindcare.modules.tools.infrastructure.models import (
     RecommendationFeedback,
@@ -88,6 +93,9 @@ __all__ = [
     "MessageSource",
     "ModelCallLog",
     "OutboxEvent",
+    "PracticeFeedback",
+    "PracticeSession",
+    "PracticeSessionEvent",
     "RefreshToken",
     "RecommendationFeedback",
     "RetrievalEvaluation",
