@@ -27,7 +27,16 @@ from mindcare.modules.conversation.infrastructure.models import (
     MessageAttachment,
     MessageSource,
 )
+from mindcare.modules.emotion.infrastructure.models import (
+    EmotionRecord,
+    EmotionRecordEvent,
+)
 from mindcare.modules.files.infrastructure.models import FileAccessLog, FileObject
+from mindcare.modules.growth.infrastructure.models import (
+    GrowthGoal,
+    GrowthGoalAction,
+    GrowthGoalEvent,
+)
 from mindcare.modules.identity.infrastructure.models import (
     AdminRefreshToken,
     AdminUser,
@@ -96,8 +105,13 @@ __all__ = [
     "CareTask",
     "ConsentRecord",
     "Conversation",
+    "EmotionRecord",
+    "EmotionRecordEvent",
     "FileAccessLog",
     "FileObject",
+    "GrowthGoal",
+    "GrowthGoalAction",
+    "GrowthGoalEvent",
     "IdempotencyKey",
     "KnowledgeBase",
     "KnowledgeChunk",

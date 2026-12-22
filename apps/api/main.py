@@ -16,7 +16,9 @@ from mindcare.modules.admin.api.router import router as admin_console_router
 from mindcare.modules.care.api.router import router as care_router
 from mindcare.modules.consent.api.router import router as consent_router
 from mindcare.modules.conversation.api.router import router as conversation_router
+from mindcare.modules.emotion.api.router import router as emotion_router
 from mindcare.modules.files.api.router import router as files_router
+from mindcare.modules.growth.api.router import router as growth_router
 from mindcare.modules.identity.api.router import admin_router, me_router, user_router
 from mindcare.modules.knowledge.api.router import router as knowledge_router
 from mindcare.modules.memory.api.router import router as memory_router
@@ -48,6 +50,8 @@ app.include_router(files_router)
 app.include_router(conversation_router)
 app.include_router(consent_router)
 app.include_router(memory_router)
+app.include_router(emotion_router)
+app.include_router(growth_router)
 app.include_router(knowledge_router)
 app.include_router(tools_admin_router)
 app.include_router(tools_user_router)

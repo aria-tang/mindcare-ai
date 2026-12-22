@@ -46,6 +46,8 @@ from mindcare.modules.conversation.infrastructure.models import (
     Message,
     MessageSource,
 )
+from mindcare.modules.emotion.application import service as emotion_service
+from mindcare.modules.growth.application import service as growth_service
 from mindcare.modules.knowledge.application import retrieval as knowledge_retrieval
 from mindcare.modules.memory.application import service as memory_service
 from mindcare.modules.safety.application import responses as safety_responses
@@ -305,6 +307,12 @@ def _emit_outcome(
             text=state.get("user_message") or "",
             trace_id=execution.trace_id,
         )
+        _post_turn_business(
+            user_id=execution.user_id,
+            conversation_id=execution.conversation_id,
+            text=state.get("user_message") or "",
+            trace_id=execution.trace_id,
+        )
         log.info("chat.execution_succeeded", execution_id=execution_public_id, mode="model")
         return ExecutionStatus.SUCCEEDED.value
 
@@ -346,6 +354,46 @@ def _post_turn_memory(
             conversation_id=conversation_id,
             error_type=type(exc).__name__,
         )
+
+
+def _post_turn_business(
+    *,
+    user_id: int,
+    conversation_id: int | None,
+    text: str,
+    trace_id: str | None,
+) -> None:
+    """回合结束后的业务候选生成（情绪/成长），各自独立会话且互不影响。
+
+    约束：
+      - 只生成「候选」，是否落库由用户确认决定；
+      - 任一步失败只记 warning，不回滚已完成的回复。
+    """
+    if conversation_id is None or not text.strip():
+        return
+    steps = (
+        ("emotion", emotion_service.capture_turn),
+        ("growth", growth_service.capture_turn),
+    )
+    for name, capture in steps:
+        try:
+            with SessionLocal() as business_session:
+                capture(
+                    business_session,
+                    user_id=user_id,
+                    conversation_id=conversation_id,
+                    text=text,
+                    trace_id=trace_id,
+                )
+                business_session.commit()
+        except Exception as exc:  # noqa: BLE001 - 候选生成失败不影响对话终态
+            log.warning(
+                "chat.business_post_turn_failed",
+                step=name,
+                user_id=user_id,
+                conversation_id=conversation_id,
+                error_type=type(exc).__name__,
+            )
 
 
 # ------------------------------------------------------------------ 内部工具
