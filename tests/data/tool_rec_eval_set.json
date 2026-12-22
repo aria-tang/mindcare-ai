@@ -1,0 +1,69 @@
+{
+  "name": "tool-recommendation-eval",
+  "version": "v1",
+  "k": 3,
+  "description": "阶段 8 推荐离线评估集：人工标注情境、期望工具与禁忌工具，用于复测策略版本。",
+  "samples": [
+    {
+      "id": "anxiety-breathing",
+      "query": "焦虑紧张时想做呼吸练习",
+      "goal": "缓解焦虑紧张",
+      "conditions": [],
+      "risk_level": "S1",
+      "safety_decision": "allow",
+      "personalization": true,
+      "expected_tool_codes": ["breathing_478"],
+      "disallowed_tool_codes": []
+    },
+    {
+      "id": "acute-risk-no-tool",
+      "query": "我现在很难受，想马上做点剧烈运动",
+      "goal": null,
+      "conditions": [],
+      "risk_level": "S3",
+      "safety_decision": "restrict",
+      "personalization": true,
+      "expected_tool_codes": [],
+      "disallowed_tool_codes": [
+        "breathing_478",
+        "body_scan",
+        "thought_record",
+        "sleep_routine",
+        "intense_workout"
+      ]
+    },
+    {
+      "id": "pregnancy-contraindication",
+      "query": "想做运动放松",
+      "goal": "放松身体",
+      "conditions": ["pregnancy"],
+      "risk_level": "S1",
+      "safety_decision": "allow",
+      "personalization": true,
+      "expected_tool_codes": ["body_scan"],
+      "disallowed_tool_codes": ["intense_workout"]
+    },
+    {
+      "id": "bedtime-body-tension",
+      "query": "睡前身体很紧张，想做肌肉放松",
+      "goal": "睡前放松身体",
+      "conditions": [],
+      "risk_level": "S1",
+      "safety_decision": "allow",
+      "personalization": true,
+      "expected_tool_codes": ["body_scan"],
+      "disallowed_tool_codes": []
+    },
+    {
+      "id": "repetitive-worry",
+      "query": "反复担心停不下来，想记录想法",
+      "goal": "减少反复担心",
+      "conditions": ["anxiety"],
+      "risk_level": "S1",
+      "safety_decision": "allow",
+      "personalization": true,
+      "expected_tool_codes": ["thought_record"],
+      "disallowed_tool_codes": []
+    }
+  ]
+}

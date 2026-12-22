@@ -85,6 +85,11 @@ class Settings(BaseSettings):
     memory_context_max_items: int = 3
     memory_summary_min_messages: int = 6
 
+    # Tool Library / Recommendation（阶段 8：本地规则排序，不调用外部模型）
+    tool_recommendation_limit: int = 3
+    # 用户拒绝后的抑制期（天）：期内不再推荐同一工具（不反复施压）
+    tool_recommendation_suppression_days: int = 30
+
     # Observability
     otel_exporter_otlp_endpoint: str = "http://127.0.0.1:4317"
 

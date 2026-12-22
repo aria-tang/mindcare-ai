@@ -18,6 +18,8 @@ class Permission(StrEnum):
     FEEDBACK_READ = "admin:feedback:read"
     KNOWLEDGE_READ = "admin:knowledge:read"
     KNOWLEDGE_WRITE = "admin:knowledge:write"
+    TOOLS_READ = "admin:tools:read"
+    TOOLS_WRITE = "admin:tools:write"
     SAFETY_READ = "admin:safety:read"
     SAFETY_WRITE = "admin:safety:write"
     AUDIT_READ = "admin:audit:read"
@@ -30,6 +32,7 @@ _READONLY: set[Permission] = {
     Permission.CONVERSATION_READ,
     Permission.FEEDBACK_READ,
     Permission.KNOWLEDGE_READ,
+    Permission.TOOLS_READ,
     Permission.SAFETY_READ,
     Permission.AUDIT_READ,
 }
@@ -37,7 +40,10 @@ _READONLY: set[Permission] = {
 ROLE_PERMISSIONS: dict[AdminRole, set[Permission]] = {
     AdminRole.SUPER_ADMIN: set(Permission),
     AdminRole.OPS: _READONLY | {Permission.USER_MANAGE, Permission.SYSTEM_CONFIG_WRITE},
-    AdminRole.CONTENT_REVIEWER: _READONLY | {Permission.KNOWLEDGE_WRITE},
+    AdminRole.CONTENT_REVIEWER: _READONLY | {
+        Permission.KNOWLEDGE_WRITE,
+        Permission.TOOLS_WRITE,
+    },
     AdminRole.SAFETY_REVIEWER: _READONLY | {Permission.SAFETY_WRITE},
     AdminRole.AUDITOR: _READONLY,
     AdminRole.READONLY: {Permission.DASHBOARD_READ, Permission.USER_READ},

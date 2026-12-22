@@ -47,6 +47,17 @@ from mindcare.modules.memory.infrastructure.models import (
 from mindcare.modules.platform.idempotency import IdempotencyKey
 from mindcare.modules.platform.outbox import OutboxEvent
 from mindcare.modules.safety.infrastructure.models import SafetyAssessment
+from mindcare.modules.tools.infrastructure.models import (
+    RecommendationFeedback,
+    Tool,
+    ToolApproval,
+    ToolCategory,
+    ToolExecution,
+    ToolRecommendation,
+    ToolRegistry,
+    ToolReview,
+    ToolVersion,
+)
 
 __all__ = [
     "AdminRefreshToken",
@@ -78,10 +89,19 @@ __all__ = [
     "ModelCallLog",
     "OutboxEvent",
     "RefreshToken",
+    "RecommendationFeedback",
     "RetrievalEvaluation",
     "RetrievalRun",
     "RetrievalRunItem",
     "SafetyAssessment",
+    "Tool",
+    "ToolApproval",
+    "ToolCategory",
+    "ToolExecution",
+    "ToolRecommendation",
+    "ToolRegistry",
+    "ToolReview",
+    "ToolVersion",
     "User",
     "UserIdentity",
 ]

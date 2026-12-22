@@ -172,6 +172,49 @@ Milvus 只存向量与必要元数据（Chunk 公共 ID 即主键），可随时
   与 `tests/test_rag_eval.py` 输出 Recall@K / MRR / nDCG@K 基线；
   `GET /api/v1/admin/knowledge/evaluations` 查看历史评估记录。
 
+## Tool Library 与 Recommendation（Step 10 / 阶段 8）
+
+分层工具库：分类 -> 工具元数据 -> 版本内容 -> 专业审核 -> 发布；推荐只读取
+「已发布工具 + 已审核发布版本」，并记录工具版本、理由码与策略版本（ADR-025）。
+
+- 管理接口（`admin:tools:read|write`）：`POST/GET /api/v1/admin/tools/categories`、
+  `POST/GET /api/v1/admin/tools`、`PATCH /tools/{id}`、
+  `POST /tools/{id}/versions`、`POST /versions/{vid}/submit|review|current`、
+  `POST /tools/{id}/publish|disable`、`GET /analysis/feedback`、
+  `GET /executions`、`GET /approvals`、`POST /approvals/{id}/decision`。
+- 状态机：工具 `draft -> reviewing -> published -> disabled`；版本
+  `draft -> pending -> approved / rejected`。发布前必须有 `approved` 版本，
+  未审核版本不得成为当前版本；下架立即从用户列表与推荐候选中消失。
+- 用户接口：`GET /api/v1/practice-tools/categories`、`GET /practice-tools`、
+  `GET /practice-tools/{id}`、`GET /recommendations?surface=home|explore`、
+  `POST /recommendations/{id}/feedback`（`accept|ignore|defer|reject`）、
+  `GET /recommendations/history`。
+- 推荐过滤顺序：候选（published + approved）-> Safety 阻断（restrict/block/escalate
+  或 S3/S4）-> 禁忌（风险等级/人群/未授权范围）-> 拒绝抑制（默认 30 天）-> 打分。
+  Safety 阻断返回空推荐，不做降级推荐；风险等级、禁忌与审核状态以服务端为准。
+- 理由码与可解释性：`goal_match` / `condition_match` / `low_difficulty` /
+  `short_duration` / `history_accepted` / `risk_appropriate` / `non_personalized`；
+  每条推荐落 `strategy_version=tool-rec-2026.12-v1`、`rank_score`、`context_snapshot`
+  与 `risk_check`。
+- 授权：个性化推荐使用 `sensitive_data_processing` 授权；未授权时只返回非个性化通用
+  推荐并标记 `no_personalization_consent`，不使用个人情境。用户拒绝后不重复推送、
+  不升级话术（不施压）。
+- 配置项：`TOOL_RECOMMENDATION_LIMIT` / `TOOL_RECOMMENDATION_SUPPRESSION_DAYS`。
+- 离线评估：`tests/data/tool_rec_eval_set.json`（5 条情境样本，含期望与禁止工具），
+  `tests/test_tools.py::test_offline_evaluation_set_reproducible` 输出 precision@k，
+  要求禁忌违规 `= 0`；指标不代表临床疗效。
+
+### 工具执行门禁（§15.8 / ADR-026）
+
+- 白名单 `tool_registry`：记录版本、输入/输出 Schema、风险分级 T0–T4、所需授权范围、
+  是否必须审批、超时与幂等策略；未注册/禁用工具一律拒绝。
+- 风险分级：`T0/T1` 可直接执行；`T2/T3` 必须审批（`tool_approvals`，30 分钟有效）；
+  `T4` 一律拒绝，即使审批通过也不执行；禁止任意 SQL/Shell/URL 与动态代码。
+- 执行记录 `tool_executions` 只保存参数键与截断值、输出摘要、耗时与错误码；
+  `practice.recommend` 支持幂等键复用，超时置 `timeout` 不伪造成功。
+- 当前仅 `knowledge.search`、`practice.recommend` 有内部 handler；T2/T3 示例工具
+  未实现执行器时批准后明确 `failed(handler_missing)`。
+
 ## Worker 异步执行（ADR-015 / ADR-016 / ADR-017）
 
 回复生成不在请求内执行，而是投递到 Celery `ai` 队列，由独立 Worker 消费：
@@ -244,8 +287,11 @@ uv run celery -A apps.worker.main:celery_app beat -l info
 | ADR-022 | 记忆删除先阻断检索，索引一致性走 `outbox_events`；Milvus 消费由阶段 7 发布器落地 | 已接受（开发期） |
 | ADR-023 | 知识检索：本地确定性 embedding（local-hash-v1，256 维）+ 本地词面 rerank + 门限判定，开发期不调用外部服务 | 已接受（开发期） |
 | ADR-024 | 摄取只写 MySQL + Outbox，发布器/对账驱动 Milvus；质量 ok/high 才写引用；死信告警 | 已接受（开发期） |
+| ADR-025 | 工具库与推荐口径：分层审核发布、候选=published+approved、Safety/禁忌/拒绝抑制过滤、理由码与策略版本、离线评估集 | 已接受（开发期） |
+| ADR-026 | 工具执行门禁：白名单 + T0–T4 风险分级 + T2/T3 审批 + T4 拒绝，禁止未注册工具与任意 SQL/Shell/URL | 已接受（开发期） |
 
 详见 `docs/adr/0001-dev-infra-baseline.md`、`docs/adr/0002-public-id-and-step5-alignment.md`、
 `docs/adr/0003-step6-conversation-sse.md`、`docs/adr/0004-worker-async-and-sequences.md`、
 `docs/adr/0005-maintenance-cleanup.md`、`docs/adr/0006-model-gateway-and-safety.md`、
-`docs/adr/0007-conversation-memory.md` 与 `docs/adr/0008-knowledge-rag.md`。
+`docs/adr/0007-conversation-memory.md`、`docs/adr/0008-knowledge-rag.md` 与
+`docs/adr/0009-tools-recommendation.md`。
