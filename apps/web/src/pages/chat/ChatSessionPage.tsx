@@ -11,6 +11,14 @@ import {
 } from "../../features/conversations/api";
 import { normalizeError } from "../../lib/errors";
 
+/** 单页消息条数：首次进入取最新一页，向上回溯沿用同一页大小。 */
+const PAGE_SIZE = 30;
+
+/** 乐观消息只有本地 id，刷新历史时需要识别并剔除。 */
+function isLocalMessage(message: Message): boolean {
+  return message.public_id.startsWith("local-");
+}
+
 export function ChatSessionPage() {
   const { conversationId = "" } = useParams();
   const [conversation, setConversation] = useState<Conversation | null>(null);
@@ -21,9 +29,18 @@ export function ChatSessionPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const messagesRef = useRef<Message[]>([]);
+  // 向上插入历史消息时不要自动滚到底部，否则会把用户拉回最新一页
+  const skipAutoScrollRef = useRef(false);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -31,10 +48,11 @@ export function ChatSessionPage() {
     try {
       const [detail, history] = await Promise.all([
         getConversation(conversationId),
-        listMessages(conversationId),
+        listMessages(conversationId, { limit: PAGE_SIZE }),
       ]);
       setConversation(detail);
       setMessages(history);
+      setHasOlder(history.length === PAGE_SIZE);
     } catch (err) {
       setError(normalizeError(err).message);
     } finally {
@@ -47,14 +65,51 @@ export function ChatSessionPage() {
   }, [load]);
 
   useEffect(() => {
+    if (skipAutoScrollRef.current) {
+      skipAutoScrollRef.current = false;
+      return;
+    }
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, streamingText]);
 
-  const refreshHistory = useCallback(async () => {
+  /** 加载更早的一页历史，插到当前列表头部。 */
+  const loadOlder = useCallback(async () => {
+    const oldest = messagesRef.current.find((item) => !isLocalMessage(item));
+    if (!oldest || loadingOlder) return;
+    setLoadingOlder(true);
+    setError(null);
     try {
-      setMessages(await listMessages(conversationId));
+      const page = await listMessages(conversationId, {
+        beforeSequence: oldest.sequence,
+        limit: PAGE_SIZE,
+      });
+      skipAutoScrollRef.current = true;
+      setMessages((prev) => [...page, ...prev]);
+      setHasOlder(page.length === PAGE_SIZE);
+    } catch (err) {
+      setError(normalizeError(err).message);
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [conversationId, loadingOlder]);
+
+  /**
+   * 流结束后以服务端为准补齐尾部消息；同时刷新会话详情，
+   * 空会话的标题由后端在首条消息落库时自动生成。
+   */
+  const refreshHistory = useCallback(async () => {
+    const known = messagesRef.current.filter((item) => !isLocalMessage(item));
+    const cursor = known.length > 0 ? known[known.length - 1].sequence : 0;
+    try {
+      const tail = await listMessages(conversationId, { afterSequence: cursor, limit: 200 });
+      setMessages((prev) => [...prev.filter((item) => !isLocalMessage(item)), ...tail]);
     } catch {
       /* 保留已有消息，避免流结束后清空界面 */
+    }
+    try {
+      setConversation(await getConversation(conversationId));
+    } catch {
+      /* 标题刷新失败不影响消息展示 */
     }
   }, [conversationId]);
 
@@ -76,6 +131,10 @@ export function ChatSessionPage() {
       created_at: null,
     };
     setMessages((prev) => [...prev, optimistic]);
+    // 空会话的首条消息会成为标题（后端同样按前 30 字命名），先本地回显避免闪跳
+    if (conversation && !conversation.title) {
+      setConversation({ ...conversation, title: content.slice(0, 30) });
+    }
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -139,6 +198,18 @@ export function ChatSessionPage() {
       <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
         <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
           {loading ? <p className="text-sm text-muted">正在加载对话…</p> : null}
+          {!loading && hasOlder ? (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => void loadOlder()}
+                disabled={loadingOlder}
+                className="rounded-full border border-line bg-surface px-4 py-1.5 text-xs text-muted hover:text-ink disabled:opacity-60"
+              >
+                {loadingOlder ? "正在加载…" : "加载更早的消息"}
+              </button>
+            </div>
+          ) : null}
           {!loading && messages.length === 0 && streaming === false ? (
             <p className="rounded-xl bg-surface px-4 py-3 text-sm text-muted">
               说说此刻的感受吧，你可以从“最近让我有点累的是……”开始。

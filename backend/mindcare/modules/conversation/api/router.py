@@ -293,17 +293,25 @@ def cancel_conversation_execution(
 @router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
 def list_conversation_messages(
     conversation_id: str,
-    after_sequence: int = Query(default=0, ge=0),
+    after_sequence: int | None = Query(default=None, ge=0),
+    before_sequence: int | None = Query(default=None, ge=1),
     limit: int = Query(default=100, ge=1, le=200),
     user: User = Depends(current_user),
     session: Session = Depends(db_session),
 ) -> list[MessageOut]:
+    """按顺序号游标分页读取消息，始终按 sequence 升序返回。
+
+    - `before_sequence`：取该序号之前最近的一页（向上回溯历史）；
+    - `after_sequence`：取该序号之后的一页（断线续传 / 增量刷新）；
+    - 都不传：取最新一页。
+    """
     try:
         items = list_messages(
             session,
             user,
             conversation_id,
             after_sequence=after_sequence,
+            before_sequence=before_sequence,
             limit=limit,
         )
     except (NotFoundError, ForbiddenError) as exc:

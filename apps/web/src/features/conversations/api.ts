@@ -37,8 +37,34 @@ export async function getConversation(publicId: string): Promise<Conversation> {
   return apiRequest<Conversation>(`/api/v1/conversations/${publicId}`);
 }
 
-export async function listMessages(publicId: string): Promise<Message[]> {
-  return apiRequest<Message[]>(`/api/v1/conversations/${publicId}/messages`);
+export type MessagePageQuery = {
+  afterSequence?: number;
+  beforeSequence?: number;
+  limit?: number;
+};
+
+/**
+ * 按顺序号游标分页读取消息（后端恒按 sequence 升序返回）。
+ * 不传游标取最新一页；beforeSequence 向前回溯；afterSequence 增量拉取。
+ */
+export async function listMessages(
+  publicId: string,
+  query: MessagePageQuery = {},
+): Promise<Message[]> {
+  const params = new URLSearchParams();
+  if (query.afterSequence !== undefined) {
+    params.set("after_sequence", String(query.afterSequence));
+  }
+  if (query.beforeSequence !== undefined) {
+    params.set("before_sequence", String(query.beforeSequence));
+  }
+  if (query.limit !== undefined) {
+    params.set("limit", String(query.limit));
+  }
+  const search = params.toString();
+  return apiRequest<Message[]>(
+    `/api/v1/conversations/${publicId}/messages${search ? `?${search}` : ""}`,
+  );
 }
 
 export async function cancelExecution(publicId: string): Promise<void> {

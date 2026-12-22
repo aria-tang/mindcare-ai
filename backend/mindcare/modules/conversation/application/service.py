@@ -168,21 +168,30 @@ def list_messages(
     user: User,
     conversation_public_id: str,
     *,
-    after_sequence: int = 0,
+    after_sequence: int | None = None,
+    before_sequence: int | None = None,
     limit: int = 100,
 ) -> list[Message]:
+    """按顺序号游标读取消息，返回结果恒按 sequence 升序。
+
+    三种取页方式（同时出现时 `before_sequence` 优先）：
+      - 给 `before_sequence`：取该序号之前最近的一页，用于回溯历史；
+      - 给 `after_sequence`：取该序号之后的一页，用于断线续传 / 增量刷新；
+      - 都不给：取最新一页，用于首次进入会话。
+    """
     conversation = get_conversation_scoped(session, user, conversation_public_id)
-    return list(
-        session.scalars(
-            select(Message)
-            .where(
-                Message.conversation_id == conversation.id,
-                Message.sequence > after_sequence,
-            )
-            .order_by(Message.sequence.asc())
-            .limit(limit)
-        ).all()
-    )
+    stmt = select(Message).where(Message.conversation_id == conversation.id)
+    if before_sequence is not None:
+        stmt = stmt.where(Message.sequence < before_sequence)
+    elif after_sequence is not None:
+        stmt = stmt.where(Message.sequence > after_sequence)
+
+    if before_sequence is not None or after_sequence is None:
+        # 倒序取最近的一页再翻转，保证返回值仍是 sequence 升序
+        rows = list(session.scalars(stmt.order_by(Message.sequence.desc()).limit(limit)).all())
+        rows.reverse()
+        return rows
+    return list(session.scalars(stmt.order_by(Message.sequence.asc()).limit(limit)).all())
 
 
 def _resolve_attachments(session: Session, user: User, public_ids: list[str]) -> list[FileObject]:

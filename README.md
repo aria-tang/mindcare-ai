@@ -316,8 +316,9 @@ Milvus 只存向量与必要元数据（Chunk 公共 ID 即主键），可随时
 
 - 登录 / 注册（`POST /api/v1/auth/login|register`，Token 自动续期）；
 - 对话列表与新建对话（`/api/v1/conversations`，写操作带 `Idempotency-Key`）；
-- 对话详情：历史消息、SSE 流式回复（`content_delta` / `safety_notice` / `error`）、
-  停止生成（`POST /conversations/{id}/cancel`）。
+- 对话详情：历史消息按顺序号游标分页（默认最新 30 条，「加载更早的消息」向上回溯）、
+  SSE 流式回复（`content_delta` / `safety_notice` / `error`）、停止生成
+  （`POST /conversations/{id}/cancel`）；空会话发送首条消息后由后端自动以内容前 30 字命名。
 
 目录约定：`src/app`（路由与守卫）、`src/layouts`、`src/pages`、`src/features/*`（领域 API 与状态）、
 `src/lib/api`（唯一 fetch 封装）、`src/lib/sse.ts`（SSE 解析）。页面不直接调用 `fetch`。

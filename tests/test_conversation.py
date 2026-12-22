@@ -163,6 +163,33 @@ def test_sync_message_flow_and_replay(accounts: list[str]) -> None:
     assert messages[0]["role"] == "user"
 
 
+def test_message_pagination_cursor(accounts: list[str]) -> None:
+    """消息历史分页：默认取最新一页，before_sequence 回溯，after_sequence 增量。"""
+    headers = _new_account(accounts)
+    conversation = _create_conversation(headers)
+    base = f"/api/v1/conversations/{conversation['public_id']}/messages"
+
+    for index in range(3):
+        sent = client.post(
+            base,
+            headers={**headers, "Idempotency-Key": str(new_uuid())},
+            json={"content": f"第 {index} 条消息", "response_mode": "sync"},
+        )
+        assert sent.status_code == 200, sent.text
+
+    all_items = _data(client.get(base, headers=headers))
+    assert [item["sequence"] for item in all_items] == [1, 2, 3, 4, 5, 6]
+
+    latest = _data(client.get(f"{base}?limit=2", headers=headers))
+    assert [item["sequence"] for item in latest] == [5, 6]
+
+    older = _data(client.get(f"{base}?before_sequence=5&limit=2", headers=headers))
+    assert [item["sequence"] for item in older] == [3, 4]
+
+    newer = _data(client.get(f"{base}?after_sequence=4&limit=2", headers=headers))
+    assert [item["sequence"] for item in newer] == [5, 6]
+
+
 def test_stream_message_and_resume(accounts: list[str]) -> None:
     headers = _new_account(accounts)
     conversation = _create_conversation(headers)
