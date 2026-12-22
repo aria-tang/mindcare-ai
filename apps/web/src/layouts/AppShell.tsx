@@ -5,9 +5,12 @@ import { useAuth } from "../features/auth/AuthContext";
 const NAV = [
   { to: "/home", label: "首页" },
   { to: "/chat", label: "对话" },
+  { to: "/emotions", label: "情绪日记" },
+  { to: "/practice", label: "练习中心" },
+  { to: "/growth", label: "成长目标" },
+  { to: "/memory", label: "我的记忆" },
+  { to: "/care", label: "关怀设置" },
 ];
-
-const UPCOMING = ["情绪记录", "我的记忆", "心理知识", "练习工具", "关怀设置"];
 
 export function AppShell() {
   const { me, signOut } = useAuth();
@@ -42,14 +45,9 @@ export function AppShell() {
           ))}
         </nav>
         <div className="hidden text-xs text-muted md:block">
-          <p className="mb-2 font-medium text-ink">即将开放</p>
-          <ul className="space-y-1">
-            {UPCOMING.map((label) => (
-              <li key={label} className="text-muted/70">
-                {label}
-              </li>
-            ))}
-          </ul>
+          <p className="text-muted/80">
+            MindCare AI 提供日常情绪支持，不做诊断或治疗建议；紧急情况请联系当地专业服务。
+          </p>
         </div>
         <div className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-4 text-sm">
           <span className="truncate text-muted">{me?.nickname ?? "已登录用户"}</span>

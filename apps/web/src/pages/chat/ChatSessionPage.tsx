@@ -9,10 +9,45 @@ import {
   type Conversation,
   type Message,
 } from "../../features/conversations/api";
+import {
+  confirmRecord,
+  listCandidates as listEmotionCandidates,
+  rejectRecord,
+  type EmotionRecord,
+} from "../../features/emotions/api";
+import {
+  changeGoalStatus,
+  confirmGoal,
+  listCandidates as listGoalCandidates,
+  type GrowthGoal,
+} from "../../features/growth/api";
 import { normalizeError } from "../../lib/errors";
+import { subtleButton } from "../../components/states";
 
 /** 单页消息条数：首次进入取最新一页，向上回溯沿用同一页大小。 */
 const PAGE_SIZE = 30;
+
+/** SSE `citation` 事件：只展示知识来源，不据此推断权限或安全结论。 */
+type Citation = {
+  message_id?: string;
+  source_id?: string;
+  title?: string;
+  snippet?: string;
+  rank?: number;
+};
+
+/** 对话产生的候选需要用户确认后才会写入（§14.6.1）。 */
+type ActionCards = { emotions: EmotionRecord[]; goals: GrowthGoal[] };
+
+function parseCitation(data: Record<string, unknown>): Citation {
+  return {
+    message_id: typeof data.message_id === "string" ? data.message_id : undefined,
+    source_id: typeof data.source_id === "string" ? data.source_id : undefined,
+    title: typeof data.title === "string" ? data.title : undefined,
+    snippet: typeof data.snippet === "string" ? data.snippet : undefined,
+    rank: typeof data.rank === "number" ? data.rank : undefined,
+  };
+}
 
 /** 乐观消息只有本地 id，刷新历史时需要识别并剔除。 */
 function isLocalMessage(message: Message): boolean {
@@ -31,6 +66,9 @@ export function ChatSessionPage() {
   const [loading, setLoading] = useState(true);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [citations, setCitations] = useState<Citation[]>([]);
+  const [cards, setCards] = useState<ActionCards>({ emotions: [], goals: [] });
+  const [cardBusy, setCardBusy] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -113,6 +151,56 @@ export function ChatSessionPage() {
     }
   }, [conversationId]);
 
+  /** 拉取本轮对话产生的候选（情绪/目标），作为可确认的业务行动卡片。 */
+  const loadCards = useCallback(async () => {
+    const [emotions, goals] = await Promise.allSettled([
+      listEmotionCandidates(3),
+      listGoalCandidates(3),
+    ]);
+    setCards({
+      emotions: emotions.status === "fulfilled" ? emotions.value.items : [],
+      goals: goals.status === "fulfilled" ? goals.value.items : [],
+    });
+  }, []);
+
+  useEffect(() => {
+    void loadCards();
+  }, [loadCards]);
+
+  const onConfirmEmotion = async (record: EmotionRecord, action: "confirm" | "reject") => {
+    setCardBusy(record.id);
+    setError(null);
+    try {
+      if (action === "confirm") {
+        await confirmRecord(record.id, record.version);
+      } else {
+        await rejectRecord(record.id, undefined, record.version);
+      }
+      await loadCards();
+    } catch (err) {
+      setError(normalizeError(err).message);
+    } finally {
+      setCardBusy(null);
+    }
+  };
+
+  const onConfirmGoal = async (goal: GrowthGoal, action: "confirm" | "abandon") => {
+    setCardBusy(goal.id);
+    setError(null);
+    try {
+      if (action === "confirm") {
+        await confirmGoal(goal.id, goal.version);
+      } else {
+        await changeGoalStatus(goal.id, "abandoned", goal.version, "用户在对话中放弃该目标");
+      }
+      await loadCards();
+    } catch (err) {
+      setError(normalizeError(err).message);
+    } finally {
+      setCardBusy(null);
+    }
+  };
+
   const handleSend = async () => {
     const content = draft.trim();
     if (!content || streaming) return;
@@ -121,6 +209,7 @@ export function ChatSessionPage() {
     setNotice(null);
     setStreaming(true);
     setStreamingText("");
+    setCitations([]);
 
     const optimistic: Message = {
       public_id: `local-${Date.now()}`,
@@ -150,6 +239,11 @@ export function ChatSessionPage() {
           } else if (event.event === "safety_notice") {
             const message = event.data.message;
             if (typeof message === "string") setNotice(message);
+          } else if (event.event === "citation") {
+            const citation = parseCitation(event.data);
+            if (citation.title || citation.snippet) {
+              setCitations((prev) => [...prev, citation]);
+            }
           } else if (event.event === "error") {
             const message = event.data.message;
             setError(typeof message === "string" ? message : "回复生成失败，请稍后重试");
@@ -165,6 +259,7 @@ export function ChatSessionPage() {
       setStreaming(false);
       setStreamingText(null);
       await refreshHistory();
+      void loadCards();
     }
   };
 
@@ -218,23 +313,27 @@ export function ChatSessionPage() {
 
           {messages.map((message) => {
             const isUser = message.role === "user";
+            const sources = citations.filter((item) => item.message_id === message.public_id);
             return (
               <div
                 key={message.public_id}
                 className={isUser ? "flex justify-end" : "flex justify-start"}
               >
-                <div
-                  className={[
-                    "max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap",
-                    isUser
-                      ? "bg-brand text-white"
-                      : "border border-line bg-surface text-ink",
-                  ].join(" ")}
-                >
-                  {message.content_text ?? ""}
-                  {message.status === "failed" ? (
-                    <span className="mt-1 block text-xs text-red-600">该条回复未成功生成</span>
-                  ) : null}
+                <div className="max-w-[85%]">
+                  <div
+                    className={[
+                      "rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap",
+                      isUser
+                        ? "bg-brand text-white"
+                        : "border border-line bg-surface text-ink",
+                    ].join(" ")}
+                  >
+                    {message.content_text ?? ""}
+                    {message.status === "failed" ? (
+                      <span className="mt-1 block text-xs text-red-600">该条回复未成功生成</span>
+                    ) : null}
+                  </div>
+                  {!isUser && sources.length > 0 ? <SourceList items={sources} /> : null}
                 </div>
               </div>
             );
@@ -245,6 +344,72 @@ export function ChatSessionPage() {
               <div className="max-w-[85%] rounded-2xl border border-line bg-surface px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap">
                 {streamingText ? streamingText : <span className="text-muted">正在回应…</span>}
               </div>
+            </div>
+          ) : null}
+
+          {streaming && citations.length > 0 ? <SourceList items={citations} /> : null}
+
+          {cards.emotions.length > 0 || cards.goals.length > 0 ? (
+            <div className="rounded-2xl border border-brand/30 bg-brand-soft/40 px-4 py-3">
+              <p className="text-xs text-brand">需要你确认</p>
+              <p className="mt-1 text-xs text-muted">
+                以下是这轮对话里整理出的候选，只有你确认后才会写入情绪日记或成长目标。
+              </p>
+              <ul className="mt-3 space-y-3">
+                {cards.emotions.map((record) => (
+                  <li key={record.id} className="rounded-xl bg-surface px-3 py-2 text-sm">
+                    <p className="text-ink">
+                      情绪候选 · 心情 {record.mood_score}/5
+                      {record.emotion_tags.length ? ` · ${record.emotion_tags.join(" / ")}` : ""}
+                    </p>
+                    <p className="mt-1 text-xs text-muted">{record.summary}</p>
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        type="button"
+                        disabled={cardBusy === record.id}
+                        onClick={() => void onConfirmEmotion(record, "confirm")}
+                        className="rounded-lg bg-brand px-3 py-1 text-xs text-white disabled:opacity-50"
+                      >
+                        确认保存
+                      </button>
+                      <button
+                        type="button"
+                        disabled={cardBusy === record.id}
+                        onClick={() => void onConfirmEmotion(record, "reject")}
+                        className={subtleButton}
+                      >
+                        不保存
+                      </button>
+                    </div>
+                  </li>
+                ))}
+                {cards.goals.map((goal) => (
+                  <li key={goal.id} className="rounded-xl bg-surface px-3 py-2 text-sm">
+                    <p className="text-ink">目标候选 · {goal.title}</p>
+                    {goal.description ? (
+                      <p className="mt-1 text-xs text-muted">{goal.description}</p>
+                    ) : null}
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        type="button"
+                        disabled={cardBusy === goal.id}
+                        onClick={() => void onConfirmGoal(goal, "confirm")}
+                        className="rounded-lg bg-brand px-3 py-1 text-xs text-white disabled:opacity-50"
+                      >
+                        确认目标
+                      </button>
+                      <button
+                        type="button"
+                        disabled={cardBusy === goal.id}
+                        onClick={() => void onConfirmGoal(goal, "abandon")}
+                        className={subtleButton}
+                      >
+                        不保存
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : null}
 
@@ -297,5 +462,22 @@ export function ChatSessionPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** 知识来源：仅展示检索到的公开知识条目，不展示内部检索细节。 */
+function SourceList({ items }: { items: Citation[] }) {
+  return (
+    <details className="mt-2 rounded-xl border border-line bg-canvas px-3 py-2 text-xs">
+      <summary className="cursor-pointer text-muted">知识来源（{items.length}）</summary>
+      <ul className="mt-2 space-y-2">
+        {items.map((item, index) => (
+          <li key={item.source_id ?? `${item.title ?? "source"}-${index}`}>
+            <p className="text-ink">{item.title ?? "知识条目"}</p>
+            {item.snippet ? <p className="mt-0.5 text-muted">{item.snippet}</p> : null}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
