@@ -1,0 +1,230 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+
+import {
+  cancelExecution,
+  getConversation,
+  listMessages,
+  sendMessage,
+  type Conversation,
+  type Message,
+} from "../../features/conversations/api";
+import { normalizeError } from "../../lib/errors";
+
+export function ChatSessionPage() {
+  const { conversationId = "" } = useParams();
+  const [conversation, setConversation] = useState<Conversation | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [draft, setDraft] = useState("");
+  const [streamingText, setStreamingText] = useState<string | null>(null);
+  const [streaming, setStreaming] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [detail, history] = await Promise.all([
+        getConversation(conversationId),
+        listMessages(conversationId),
+      ]);
+      setConversation(detail);
+      setMessages(history);
+    } catch (err) {
+      setError(normalizeError(err).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [conversationId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, streamingText]);
+
+  const refreshHistory = useCallback(async () => {
+    try {
+      setMessages(await listMessages(conversationId));
+    } catch {
+      /* 保留已有消息，避免流结束后清空界面 */
+    }
+  }, [conversationId]);
+
+  const handleSend = async () => {
+    const content = draft.trim();
+    if (!content || streaming) return;
+    setDraft("");
+    setError(null);
+    setNotice(null);
+    setStreaming(true);
+    setStreamingText("");
+
+    const optimistic: Message = {
+      public_id: `local-${Date.now()}`,
+      role: "user",
+      content_text: content,
+      status: "pending",
+      sequence: messages.length + 1,
+      created_at: null,
+    };
+    setMessages((prev) => [...prev, optimistic]);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      await sendMessage(conversationId, content, {
+        signal: controller.signal,
+        onEvent: (event) => {
+          if (event.event === "content_delta") {
+            const delta = event.data.delta;
+            if (typeof delta === "string") {
+              setStreamingText((prev) => (prev ?? "") + delta);
+            }
+          } else if (event.event === "safety_notice") {
+            const message = event.data.message;
+            if (typeof message === "string") setNotice(message);
+          } else if (event.event === "error") {
+            const message = event.data.message;
+            setError(typeof message === "string" ? message : "回复生成失败，请稍后重试");
+          }
+        },
+      });
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setError(normalizeError(err).message);
+      }
+    } finally {
+      abortRef.current = null;
+      setStreaming(false);
+      setStreamingText(null);
+      await refreshHistory();
+    }
+  };
+
+  const handleCancel = async () => {
+    abortRef.current?.abort();
+    try {
+      await cancelExecution(conversationId);
+    } catch {
+      /* 取消是尽力而为，界面以服务端历史为准 */
+    }
+  };
+
+  const onComposerKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void handleSend();
+    }
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="border-b border-line bg-surface px-6 py-3">
+        <Link to="/chat" className="text-xs text-muted hover:text-brand">
+          ← 返回对话列表
+        </Link>
+        <h1 className="mt-1 truncate text-base font-medium">
+          {conversation?.title?.trim() || "新的对话"}
+        </h1>
+      </header>
+
+      <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
+        <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+          {loading ? <p className="text-sm text-muted">正在加载对话…</p> : null}
+          {!loading && messages.length === 0 && streaming === false ? (
+            <p className="rounded-xl bg-surface px-4 py-3 text-sm text-muted">
+              说说此刻的感受吧，你可以从“最近让我有点累的是……”开始。
+            </p>
+          ) : null}
+
+          {messages.map((message) => {
+            const isUser = message.role === "user";
+            return (
+              <div
+                key={message.public_id}
+                className={isUser ? "flex justify-end" : "flex justify-start"}
+              >
+                <div
+                  className={[
+                    "max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap",
+                    isUser
+                      ? "bg-brand text-white"
+                      : "border border-line bg-surface text-ink",
+                  ].join(" ")}
+                >
+                  {message.content_text ?? ""}
+                  {message.status === "failed" ? (
+                    <span className="mt-1 block text-xs text-red-600">该条回复未成功生成</span>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+
+          {streaming ? (
+            <div className="flex justify-start">
+              <div className="max-w-[85%] rounded-2xl border border-line bg-surface px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap">
+                {streamingText ? streamingText : <span className="text-muted">正在回应…</span>}
+              </div>
+            </div>
+          ) : null}
+
+          {notice ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              {notice}
+            </div>
+          ) : null}
+          {error ? (
+            <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+              {error}
+            </p>
+          ) : null}
+          <div ref={bottomRef} />
+        </div>
+      </div>
+
+      <div className="border-t border-line bg-surface px-4 py-4 sm:px-8">
+        <div className="mx-auto w-full max-w-2xl">
+          <textarea
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={onComposerKeyDown}
+            rows={3}
+            maxLength={4000}
+            placeholder="输入你想说的内容，Enter 发送，Shift+Enter 换行"
+            className="w-full resize-none rounded-xl border border-line bg-canvas px-4 py-3 text-sm text-ink"
+          />
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <p className="text-xs text-muted">对话内容不会被用于公开展示。</p>
+            {streaming ? (
+              <button
+                type="button"
+                onClick={() => void handleCancel()}
+                className="rounded-lg border border-line px-4 py-2 text-sm text-muted hover:text-ink"
+              >
+                停止生成
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleSend()}
+                disabled={!draft.trim()}
+                className="rounded-lg bg-brand px-4 py-2 text-sm text-white disabled:opacity-50"
+              >
+                发送
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

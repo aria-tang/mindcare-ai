@@ -310,6 +310,34 @@ Milvus 只存向量与必要元数据（Chunk 公共 ID 即主键），可随时
 - 迁移：`b5c969095ac8` → `184d42da7176`（`admin_audit_logs`、`admin_config_versions`、
   `admin_confirmations`）；验收测试见 `tests/test_admin.py`。
 
+## 前端 Web（`apps/web`，阶段 1 骨架 + 登录/对话主线）
+
+`apps/web` 是用户端 React + TypeScript + Vite 工程（对齐总文档第十二、二十部分），当前已接通：
+
+- 登录 / 注册（`POST /api/v1/auth/login|register`，Token 自动续期）；
+- 对话列表与新建对话（`/api/v1/conversations`，写操作带 `Idempotency-Key`）；
+- 对话详情：历史消息、SSE 流式回复（`content_delta` / `safety_notice` / `error`）、
+  停止生成（`POST /conversations/{id}/cancel`）。
+
+目录约定：`src/app`（路由与守卫）、`src/layouts`、`src/pages`、`src/features/*`（领域 API 与状态）、
+`src/lib/api`（唯一 fetch 封装）、`src/lib/sse.ts`（SSE 解析）。页面不直接调用 `fetch`。
+
+本地启动（后端 8000、前端 5173，开发代理已把 `/api` 反代到后端）：
+
+```powershell
+# 终端 1：后端
+uv run uvicorn apps.api.main:app --port 8000
+# 终端 2：对话回复需要 Worker（Windows 用 solo 池）
+uv run celery -A mindcare.core.celery_app.celery_app worker -Q ai --pool=solo -l info
+# 终端 3：前端
+cd apps/web
+npm install
+npm run dev   # http://localhost:5173
+```
+
+构建校验：`cd apps/web; npm run build`（`tsc --noEmit` + Vite 产物）。生产构建通过
+`VITE_API_BASE_URL` 指向同源反向代理，不把后端地址写死在代码里。
+
 ## Worker 异步执行（ADR-015 / ADR-016 / ADR-017）
 
 回复生成不在请求内执行，而是投递到 Celery `ai` 队列，由独立 Worker 消费：
