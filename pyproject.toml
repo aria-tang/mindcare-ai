@@ -19,6 +19,8 @@ dependencies = [
     "minio>=7.2",
     "python-multipart>=0.0.9",
     "celery[redis]>=5.7.0",
+    "pymilvus>=3.0.5",
+    "pypdf>=7.4.2",
 ]
 
 [dependency-groups]

@@ -19,6 +19,7 @@ celery_app = Celery(
     backend=settings.celery_result_backend,
     include=[
         "mindcare.modules.conversation.tasks",
+        "mindcare.modules.knowledge.tasks",
         "mindcare.modules.maintenance.tasks",
     ],
 )
@@ -27,6 +28,9 @@ celery_app.conf.update(
     task_default_queue="ai",
     task_routes={
         "mindcare.chat.execute_turn": {"queue": "ai"},
+        "mindcare.knowledge.ingest_version": {"queue": "indexing"},
+        "mindcare.knowledge.publish_outbox": {"queue": "indexing"},
+        "mindcare.knowledge.reconcile_index": {"queue": "indexing"},
         "mindcare.maintenance.purge_expired": {"queue": "maintenance"},
     },
     task_serializer="json",
@@ -51,6 +55,18 @@ celery_app.conf.update(
             "task": "mindcare.maintenance.purge_expired",
             "schedule": 3600.0,
             "options": {"queue": "maintenance", "expires": 3000},
-        }
+        },
+        # Outbox 发布器：30s 一次，消费知识/记忆索引事件（§5.3）
+        "knowledge.publish-outbox": {
+            "task": "mindcare.knowledge.publish_outbox",
+            "schedule": 30.0,
+            "options": {"queue": "indexing", "expires": 25},
+        },
+        # 索引对账：每小时一次（缺失补索引、多余删除、状态回写）
+        "knowledge.reconcile-index": {
+            "task": "mindcare.knowledge.reconcile_index",
+            "schedule": 3600.0,
+            "options": {"queue": "indexing", "expires": 3000},
+        },
     },
 )

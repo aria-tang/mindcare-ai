@@ -1,8 +1,8 @@
 """Celery Worker 入口。
 
-启动（按文档 §7.6 分队列隔离；对话生成与维护清理可同一 Worker 消费）：
+启动（按文档 §7.6 分队列隔离；对话生成、索引同步与维护清理可同一 Worker 消费）：
 
-    uv run celery -A apps.worker.main:celery_app worker -Q ai,maintenance -c 2 -l info
+    uv run celery -A apps.worker.main:celery_app worker -Q ai,indexing,maintenance -c 2 -l info
 
 定时清理需要另起 beat（单实例）：
 

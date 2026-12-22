@@ -48,8 +48,26 @@ class Settings(BaseSettings):
     minio_bucket_uploads: str = "mindcare-uploads"
     minio_bucket_processed: str = "mindcare-processed"
 
-    # Milvus
+    # Milvus（仅存向量与必要元数据，可从 MySQL 重建）
     milvus_uri: str = "http://127.0.0.1:19530"
+    milvus_timeout_seconds: float = 10.0
+    milvus_collection_knowledge: str = "mindcare_knowledge_chunks"
+    milvus_collection_memory: str = "mindcare_memory_vectors"
+
+    # Knowledge / RAG（阶段 7：本地确定性 embedding + 本地 rerank，不调用外部模型）
+    embedding_model: str = "local-hash-v1"
+    embedding_dim: int = 256
+    knowledge_chunk_size: int = 400
+    knowledge_chunk_overlap: int = 60
+    knowledge_retrieval_top_k: int = 8
+    knowledge_context_max_chunks: int = 3
+    knowledge_min_relevance: float = 0.25
+    knowledge_high_relevance: float = 0.65
+    knowledge_rerank_vector_weight: float = 0.6
+    # Outbox 发布器：退避重试与死信上限（§5.3）
+    outbox_publish_batch_size: int = 50
+    outbox_max_attempts: int = 5
+    outbox_backoff_base_seconds: float = 5.0
 
     # Model Gateway（阶段 5：仅本地 stub 适配器，不调用外部模型）
     model_provider: str = "stub"

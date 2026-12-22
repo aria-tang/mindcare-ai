@@ -51,7 +51,7 @@ docker compose --profile tools up -d attu             # 可选：Milvus GUI (loc
 
 ```powershell
 uv run alembic upgrade head     # 空库升级
-uv run alembic current          # 应输出 a7b8c9d0e1f2 (head)
+uv run alembic current          # 应输出 1d6489b66cb9 (head，含知识库/RAG 表)
 ```
 
 ## 鉴权与文件接口（Step 5）
@@ -93,8 +93,8 @@ SSE 事件：`message_start` / `content_delta` / `citation` / `safety_notice` / 
 每个事件带 `event_id`、`sequence`、`execution_id`，`id:` 行与 `sequence` 一致。
 事件先落库再推送，因此任何时刻断开都能按序列重放（ADR-011）。
 
-注意：`citation` 目前不会产生；回复由 Model Gateway 的本地 stub 适配器生成，
-未接入真实大模型（ADR-019）。
+注意：`citation` 只在知识检索质量为 `ok/high` 且已索引到 Milvus 时产生（阶段 7）；
+回复由 Model Gateway 的本地 stub 适配器生成，未接入真实大模型（ADR-019）。
 
 ## 模型网关与 Safety（Step 7 / 阶段 5）
 
@@ -140,6 +140,38 @@ SSE 事件：`message_start` / `content_delta` / `citation` / `safety_notice` / 
   Milvus 索引同步与消费在阶段 7 接入（ADR-022）。
 - 回合结束时由 Worker 异步提取候选并刷新阶段摘要，失败不影响已完成的回复与终态。
 
+## Knowledge 与 RAG（Step 9 / 阶段 7）
+
+存储职责：原始文件只进 MinIO；MySQL 存知识域/文档/版本/Chunk/摄取任务/检索记录；
+Milvus 只存向量与必要元数据（Chunk 公共 ID 即主键），可随时由 MySQL 重建。
+
+- 管理接口（`admin:knowledge:read|write`）：`POST/GET /api/v1/admin/knowledge/bases`、
+  `POST/GET /api/v1/admin/knowledge/documents`、`GET /documents/{id}`、
+  `POST /documents/{id}/versions|archive|restore|reindex`、`DELETE /documents/{id}`（204）、
+  `GET /ingestion-jobs/{id}`、`POST /ingestion-jobs/{id}/retry`、
+  `POST /index/rebuild`、`POST /index/reconcile`、`GET /retrieval-runs`、`GET /evaluations`。
+- 摄取链路：`POST /documents` 建文档 + 版本 + 任务，投递 Celery `indexing` 队列解析
+  （md/txt/pdf，pypdf 抽文本），分块后**只写 MySQL Chunk（`pending_sync`）与 Outbox
+  `knowledge.version.index`**，不在请求/任务事务内调用 Milvus。
+- 版本切换：同一文档只允许一个 `published` 版本，新版本发布时旧版本转 `superseded`
+  并写 `knowledge.version.delete`；检索按 `published_version` 过滤并回表校验，
+  旧版本残留向量不会被返回。删除文档同理：先失效发布版本，再异步删索引。
+- 同步一致性（ADR-024）：`mindcare.knowledge.publish_outbox` 由 beat 每 30s 触发，
+  回读 MySQL 权威状态做幂等 upsert/delete；失败按指数退避（上限 300s，最多
+  `OUTBOX_MAX_ATTEMPTS` 次）转死信并记 `outbox.dead_letter` 告警；
+  `reconcile_index` 每小时对账（补缺失、删多余/孤儿、回写 `synced`），
+  `POST /index/rebuild` 支持全量重建（可 `drop_index`）。
+- 检索与引用：`search_ranked` 走 Milvus 向量召回 + 本地词面 rerank（向量权重
+  `KNOWLEDGE_RERANK_VECTOR_WEIGHT`），按 `KNOWLEDGE_MIN_RELEVANCE` /
+  `KNOWLEDGE_HIGH_RELEVANCE` 判定 `none/low/ok/high`；只有 `ok/high` 才写
+  `message_sources` 并推送 SSE `citation` 事件，`none/low` 不伪造引用，
+  而是给模型一条降级说明。Milvus 不可用时降级为 `index_unavailable`，不阻断回复。
+- 开发期 embedding/rerank 全为本地确定性实现（`local-hash-v1` / `local-lexical-v1`，
+  256 维，ASCII 词 + CJK 单字/二元组 + blake2b，L2 归一化），不调用任何外部服务（ADR-023）。
+- 质量评估：`tests/data/rag_eval_set.json`（3 篇文档、5 条人工标注 query，含 human_top1）
+  与 `tests/test_rag_eval.py` 输出 Recall@K / MRR / nDCG@K 基线；
+  `GET /api/v1/admin/knowledge/evaluations` 查看历史评估记录。
+
 ## Worker 异步执行（ADR-015 / ADR-016 / ADR-017）
 
 回复生成不在请求内执行，而是投递到 Celery `ai` 队列，由独立 Worker 消费：
@@ -148,8 +180,8 @@ SSE 事件：`message_start` / `content_delta` / `citation` / `safety_notice` / 
 # 终端 1：API（必须与 Worker 使用同一套 .env）
 uv run uvicorn apps.api.main:app --port 8000
 
-# 终端 2：消费对话生成队列 + 维护清理队列
-uv run celery -A apps.worker.main:celery_app worker -Q ai,maintenance -c 2 -l info
+# 终端 2：消费对话生成 + 索引同步 + 维护清理队列
+uv run celery -A apps.worker.main:celery_app worker -Q ai,indexing,maintenance -c 2 -l info
 # Windows 开发机如遇 prefork 兼容问题，追加 --pool=solo
 
 # 终端 3（可选）：定时调度，单实例
@@ -209,9 +241,11 @@ uv run celery -A apps.worker.main:celery_app beat -l info
 | ADR-019 | Model Gateway 统一入口：Provider 协议 + 本地 stub + Prompt 版本 + 超时/重试/调用日志 | 已接受（开发期） |
 | ADR-020 | Safety 基础链路：规则基线 v0、静态危机回复、输出先审后发、检查失败关闭 | 已接受（待专业评审） |
 | ADR-021 | Conversation Memory：本地规则提取 + 敏感性分级 + 确认制 + MySQL 关键词检索；补齐记忆授权范围 | 已接受（开发期） |
-| ADR-022 | 记忆删除先阻断检索，索引一致性走 `outbox_events`；Milvus 消费留待阶段 7 | 已接受（开发期） |
+| ADR-022 | 记忆删除先阻断检索，索引一致性走 `outbox_events`；Milvus 消费由阶段 7 发布器落地 | 已接受（开发期） |
+| ADR-023 | 知识检索：本地确定性 embedding（local-hash-v1，256 维）+ 本地词面 rerank + 门限判定，开发期不调用外部服务 | 已接受（开发期） |
+| ADR-024 | 摄取只写 MySQL + Outbox，发布器/对账驱动 Milvus；质量 ok/high 才写引用；死信告警 | 已接受（开发期） |
 
 详见 `docs/adr/0001-dev-infra-baseline.md`、`docs/adr/0002-public-id-and-step5-alignment.md`、
 `docs/adr/0003-step6-conversation-sse.md`、`docs/adr/0004-worker-async-and-sequences.md`、
-`docs/adr/0005-maintenance-cleanup.md`、`docs/adr/0006-model-gateway-and-safety.md` 与
-`docs/adr/0007-conversation-memory.md`。
+`docs/adr/0005-maintenance-cleanup.md`、`docs/adr/0006-model-gateway-and-safety.md`、
+`docs/adr/0007-conversation-memory.md` 与 `docs/adr/0008-knowledge-rag.md`。

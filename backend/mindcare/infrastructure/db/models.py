@@ -24,6 +24,16 @@ from mindcare.modules.identity.infrastructure.models import (
     User,
     UserIdentity,
 )
+from mindcare.modules.knowledge.infrastructure.models import (
+    KnowledgeBase,
+    KnowledgeChunk,
+    KnowledgeDocument,
+    KnowledgeDocumentVersion,
+    KnowledgeIngestionJob,
+    RetrievalEvaluation,
+    RetrievalRun,
+    RetrievalRunItem,
+)
 from mindcare.modules.memory.infrastructure.models import (
     Memory,
     MemoryAccessLog,
@@ -49,6 +59,11 @@ __all__ = [
     "FileAccessLog",
     "FileObject",
     "IdempotencyKey",
+    "KnowledgeBase",
+    "KnowledgeChunk",
+    "KnowledgeDocument",
+    "KnowledgeDocumentVersion",
+    "KnowledgeIngestionJob",
     "Memory",
     "MemoryAccessLog",
     "MemoryEvent",
@@ -63,6 +78,9 @@ __all__ = [
     "ModelCallLog",
     "OutboxEvent",
     "RefreshToken",
+    "RetrievalEvaluation",
+    "RetrievalRun",
+    "RetrievalRunItem",
     "SafetyAssessment",
     "User",
     "UserIdentity",

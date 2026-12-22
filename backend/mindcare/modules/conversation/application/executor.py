@@ -41,7 +41,10 @@ from mindcare.modules.conversation.domain.enums import (
 from mindcare.modules.conversation.infrastructure.models import (
     AgentExecution,
     Message,
+    MessageSource,
 )
+from mindcare.modules.knowledge.application import retrieval as knowledge_retrieval
+from mindcare.modules.knowledge.domain.enums import RetrievalQuality
 from mindcare.modules.memory.application import service as memory_service
 from mindcare.modules.safety.application import responses as safety_responses
 from mindcare.modules.safety.application.service import (
@@ -61,6 +64,12 @@ log = get_logger("chat.executor")
 
 # SSE 分片长度：仅影响推送粒度，不改变消息内容
 _CHUNK_SIZE = 60
+
+# 低质量检索的降级指令：允许有限回答，但禁止编造依据与引用
+_RAG_DEGRADED_INSTRUCTION = (
+    "本轮知识库检索结果可信度不足（原因：{reason}）。"
+    "不要引用任何资料、来源或页码；无法确认时请明确说明信息不足。"
+)
 
 
 def _split_chunks(text: str, size: int = _CHUNK_SIZE) -> Iterator[str]:
@@ -198,9 +207,21 @@ def _run_model_turn(
     try:
         gateway = build_gateway(settings)
         memory_block = _memory_context_block(session, execution, user_text)
+        rag_outcome = _knowledge_retrieval(session, execution, user_text)
         messages = [ChatMessage(role="system", content=prompt.text)]
         if memory_block:
             messages.append(ChatMessage(role="system", content=memory_block))
+        if rag_outcome is not None and rag_outcome.context_block:
+            messages.append(
+                ChatMessage(role="system", content=rag_outcome.context_block)
+            )
+        elif rag_outcome is not None and rag_outcome.quality == RetrievalQuality.LOW:
+            messages.append(
+                ChatMessage(
+                    role="system",
+                    content=_RAG_DEGRADED_INSTRUCTION.format(reason=rag_outcome.reason),
+                )
+            )
         messages.append(ChatMessage(role="user", content=user_text))
         request = ChatRequest(messages=tuple(messages))
         response = gateway.chat(request, prompt=prompt)
@@ -264,6 +285,7 @@ def _run_model_turn(
         token_input=response.result.usage.input_tokens,
         token_output=response.result.usage.output_tokens,
         latency_ms=response.record.latency_ms,
+        rag_outcome=rag_outcome,
     )
     _post_turn_memory(
         user_id=execution.user_id,
@@ -340,6 +362,33 @@ def _post_turn_memory(
         )
 
 
+# ------------------------------------------------------------------ 知识库（RAG）
+
+
+def _knowledge_retrieval(
+    session: Session, execution: AgentExecution, user_text: str
+) -> knowledge_retrieval.RetrievalOutcome | None:
+    """检索知识库；失败或低质量时降级，不允许阻塞对话或伪造引用。"""
+    if not user_text.strip():
+        return None
+    try:
+        return knowledge_retrieval.retrieve(
+            session,
+            query=user_text,
+            user_id=execution.user_id,
+            conversation_id=execution.conversation_id,
+            trace_id=execution.trace_id,
+        )
+    except Exception as exc:  # noqa: BLE001 - 检索故障不得中断回复
+        session.rollback()
+        log.warning(
+            "chat.knowledge_retrieval_failed",
+            execution_id=execution.public_id,
+            error_type=type(exc).__name__,
+        )
+        return None
+
+
 # ------------------------------------------------------------------ 内部工具
 
 
@@ -413,6 +462,7 @@ def _finalize(
     token_input: int | None = None,
     token_output: int | None = None,
     latency_ms: int | None = None,
+    rag_outcome: knowledge_retrieval.RetrievalOutcome | None = None,
 ) -> None:
     assistant.status = MessageStatus.COMPLETED
     assistant.content_text = text
@@ -425,6 +475,26 @@ def _finalize(
     execution.status = ExecutionStatus.SUCCEEDED
     execution.output_message_id = assistant.id
     execution.finished_at = utcnow()
+    if rag_outcome is not None:
+        # 只有通过质量门限的结果才会带 citations；低质量时列表为空
+        for citation in rag_outcome.citations:
+            session.add(
+                MessageSource(
+                    message_id=assistant.id,
+                    source_type="knowledge",
+                    source_ref=citation.chunk_public_id,
+                    title=citation.document_title,
+                    snippet=citation.snippet,
+                    rank=citation.rank,
+                )
+            )
+            append_event(
+                session,
+                execution,
+                ExecutionEventType.CITATION,
+                citation.payload(message_id=assistant.public_id),
+            )
+        knowledge_retrieval.attach_run_to_message(session, rag_outcome, assistant.id)
     append_event(
         session,
         execution,
