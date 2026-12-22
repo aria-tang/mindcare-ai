@@ -6,6 +6,13 @@ Alembic autogenerate 依赖此模块导入全部 ORM 模型。
 from __future__ import annotations
 
 from mindcare.ai.infrastructure.models import ModelCallLog
+from mindcare.modules.care.infrastructure.models import (
+    CareFeedback,
+    CareInteraction,
+    CarePlan,
+    CarePreference,
+    CareTask,
+)
 from mindcare.modules.consent.infrastructure.models import ConsentRecord
 from mindcare.modules.conversation.infrastructure.models import (
     AgentExecution,
@@ -44,6 +51,10 @@ from mindcare.modules.memory.infrastructure.models import (
     MemorySummarySource,
     MemoryVersion,
 )
+from mindcare.modules.notification.infrastructure.models import (
+    Notification,
+    NotificationPreference,
+)
 from mindcare.modules.platform.idempotency import IdempotencyKey
 from mindcare.modules.platform.outbox import OutboxEvent
 from mindcare.modules.practice.infrastructure.models import (
@@ -70,6 +81,11 @@ __all__ = [
     "AgentExecution",
     "AgentExecutionEvent",
     "AuthSession",
+    "CareFeedback",
+    "CareInteraction",
+    "CarePlan",
+    "CarePreference",
+    "CareTask",
     "ConsentRecord",
     "Conversation",
     "FileAccessLog",
@@ -92,6 +108,8 @@ __all__ = [
     "MessageAttachment",
     "MessageSource",
     "ModelCallLog",
+    "Notification",
+    "NotificationPreference",
     "OutboxEvent",
     "PracticeFeedback",
     "PracticeSession",

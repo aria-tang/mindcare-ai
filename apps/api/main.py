@@ -12,12 +12,14 @@ from fastapi import FastAPI
 from mindcare.core.config import get_settings
 from mindcare.core.http import RequestIdMiddleware, ResponseEnvelopeMiddleware
 from mindcare.core.logging import configure_logging, get_logger
+from mindcare.modules.care.api.router import router as care_router
 from mindcare.modules.consent.api.router import router as consent_router
 from mindcare.modules.conversation.api.router import router as conversation_router
 from mindcare.modules.files.api.router import router as files_router
 from mindcare.modules.identity.api.router import admin_router, me_router, user_router
 from mindcare.modules.knowledge.api.router import router as knowledge_router
 from mindcare.modules.memory.api.router import router as memory_router
+from mindcare.modules.notification.api.router import router as notification_router
 from mindcare.modules.practice.api.router import router as practice_router
 from mindcare.modules.tools.api.router import admin_router as tools_admin_router
 from mindcare.modules.tools.api.router import user_router as tools_user_router
@@ -49,6 +51,8 @@ app.include_router(knowledge_router)
 app.include_router(tools_admin_router)
 app.include_router(tools_user_router)
 app.include_router(practice_router)
+app.include_router(care_router)
+app.include_router(notification_router)
 
 
 @app.get("/health", tags=["system"])

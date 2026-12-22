@@ -239,6 +239,40 @@ Milvus 只存向量与必要元数据（Chunk 公共 ID 即主键），可随时
 - 说明：文档 §5.2 的 `practice_step_records / practice_progress` 不单独建表，
   分别由过程事件与实时聚合承载（ADR-027）。
 
+## 主动关怀与站内通知（Step 12 / 阶段 10）
+
+关怀计划与触发：偏好 -> 计划（定时/情境）-> 任务排期 -> 投递前复核 -> 站内通知 ->
+互动留痕 -> 反馈（ADR-028）。
+
+- 用户接口：`GET /api/v1/care/overview`、`GET|PATCH /api/v1/care/preferences`、
+  `GET|POST /api/v1/care/plans`、`GET|PATCH /care/plans/{id}`、
+  `POST /care/plans/{id}/pause|resume|cancel`、`POST /api/v1/care/events`、
+  `GET /api/v1/care/tasks`、`GET /api/v1/care/tasks/{id}`、
+  `POST /api/v1/care/tasks/{id}/feedback`、`GET /api/v1/care/interactions`。
+- 通知接口：`GET /api/v1/notifications`（类型/未读过滤 + 分页）、`GET /notifications/unread-count`、
+  `GET /notifications/{id}`、`POST /notifications/{id}/read`、`POST /notifications/read-all`、
+  `GET|PATCH /api/v1/notification-preferences`。
+- 双门禁：`consent_records` 的 `proactive_care` 授权（默认未授予）+ `care_preferences.enabled`
+  （默认关闭）同时为真才可能投递；启用、创建/恢复计划前都会重新校验授权，缺失即 422
+  （`care_consent_required` / `care_disabled`）。
+- 撤销即时阻断：`POST /api/v1/consents` 撤回 `proactive_care`（或反馈 `unsubscribe`）会立刻
+  取消排队任务并暂停全部计划；即使任务仍在队列，投递前复核也会拦截（`consent_revoked`）。
+- 去重与幂等：定时计划按「计划 + 槽位」、情境事件按「计划 + 事件 + event_key」生成
+  `care_tasks.dedupe_key`（唯一）；调度器用条件更新把 `scheduled` 认领为 `running`，
+  重复调度/重启不会重复发送；通知侧 `(user_id, dedupe_key)` 唯一兜底。
+- 频控与静默：默认每日 2 次、每周 7 次、最小间隔 4 小时（可在偏好中收紧，不是已验证 SLA）；
+  静默时段（默认 22:00–08:00，用户时区）内不投递而是顺延到结束时刻，不丢任务。
+- Safety 优先：投递前回看 24 小时内安全评估，命中 S3/S4 或限制类决策时普通关怀一律
+  `suppressed(safety_priority)`，只发一条按日去重的通用支持提示（`care_safety_support`）。
+- 隐私口径：通知标题/正文/锁屏预览均为通用话术，不含用户原文、症状或诊断描述与内部风险等级；
+  敏感词命中即拒绝投递（`care/domain/policy.py::assert_privacy_safe`）。
+- 调度：`mindcare.care.dispatch_due` 每分钟由 beat 触发，先展开 24 小时内的定时槽位
+  （补跑宽限 15 分钟），再对账卡在 `running` 超过 15 分钟的任务，最后认领并投递；
+  失败按 `CARE_TASK_MAX_ATTEMPTS` 退避重试，超限置 `failed` 留错误码。
+- 外部渠道（邮件/推送）阶段 10 未接入：偏好中开启即 422（`notification_channel_unavailable`），
+  避免「假开通」；`care_rules/care_schedules/care_suppressions/notification_deliveries` 等表
+  由计划、任务、互动历史与通知本身承载（ADR-028）。
+
 ## Worker 异步执行（ADR-015 / ADR-016 / ADR-017）
 
 回复生成不在请求内执行，而是投递到 Celery `ai` 队列，由独立 Worker 消费：
@@ -247,8 +281,8 @@ Milvus 只存向量与必要元数据（Chunk 公共 ID 即主键），可随时
 # 终端 1：API（必须与 Worker 使用同一套 .env）
 uv run uvicorn apps.api.main:app --port 8000
 
-# 终端 2：消费对话生成 + 索引同步 + 维护清理队列
-uv run celery -A apps.worker.main:celery_app worker -Q ai,indexing,maintenance -c 2 -l info
+# 终端 2：消费对话生成 + 索引同步 + 主动关怀调度 + 维护清理队列
+uv run celery -A apps.worker.main:celery_app worker -Q ai,indexing,notification,maintenance -c 2 -l info
 # Windows 开发机如遇 prefork 兼容问题，追加 --pool=solo
 
 # 终端 3（可选）：定时调度，单实例
@@ -314,9 +348,11 @@ uv run celery -A apps.worker.main:celery_app beat -l info
 | ADR-025 | 工具库与推荐口径：分层审核发布、候选=published+approved、Safety/禁忌/拒绝抑制过滤、理由码与策略版本、离线评估集 | 已接受（开发期） |
 | ADR-026 | 工具执行门禁：白名单 + T0–T4 风险分级 + T2/T3 审批 + T4 拒绝，禁止未注册工具与任意 SQL/Shell/URL | 已接受（开发期） |
 | ADR-027 | 练习会话与效果追踪：动作绑定来源状态机、事件追加写幂等、创建门禁、量表口径与统计免责声明 | 已接受（开发期） |
+| ADR-028 | 主动关怀与站内通知：授权/启停双门禁、任务去重键与原子认领、投递前复核、Safety 优先、静默顺延、隐私友好文案 | 已接受（开发期） |
 
 详见 `docs/adr/0001-dev-infra-baseline.md`、`docs/adr/0002-public-id-and-step5-alignment.md`、
 `docs/adr/0003-step6-conversation-sse.md`、`docs/adr/0004-worker-async-and-sequences.md`、
 `docs/adr/0005-maintenance-cleanup.md`、`docs/adr/0006-model-gateway-and-safety.md`、
 `docs/adr/0007-conversation-memory.md`、`docs/adr/0008-knowledge-rag.md`、
-`docs/adr/0009-tools-recommendation.md` 与 `docs/adr/0010-practice-sessions.md`。
+`docs/adr/0009-tools-recommendation.md`、`docs/adr/0010-practice-sessions.md` 与
+`docs/adr/0011-proactive-care-notifications.md`。

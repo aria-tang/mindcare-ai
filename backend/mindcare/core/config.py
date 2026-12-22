@@ -90,6 +90,23 @@ class Settings(BaseSettings):
     # 用户拒绝后的抑制期（天）：期内不再推荐同一工具（不反复施压）
     tool_recommendation_suppression_days: int = 30
 
+    # Proactive Care（阶段 10：站内通知；频控默认值不是已验证的产品 SLA）
+    care_default_timezone: str = "Asia/Shanghai"
+    care_quiet_hours_start: str = "22:00"
+    care_quiet_hours_end: str = "08:00"
+    care_daily_limit: int = 2
+    care_weekly_limit: int = 7
+    care_min_interval_hours: int = 4
+    # 调度：单批认领上限、定时计划展开窗口、补跑宽限与对账阈值
+    care_dispatch_batch_size: int = 50
+    care_plan_horizon_hours: int = 24
+    care_catchup_minutes: int = 15
+    care_stale_running_minutes: int = 15
+    care_task_max_attempts: int = 3
+    care_retry_backoff_seconds: int = 60
+    # 投递前 Safety 复核的回看窗口（小时）
+    care_safety_lookback_hours: int = 24
+
     # Observability
     otel_exporter_otlp_endpoint: str = "http://127.0.0.1:4317"
 

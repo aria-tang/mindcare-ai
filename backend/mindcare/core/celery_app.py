@@ -1,8 +1,8 @@
 """Celery 应用（对话回合生成走 `ai` 队列，见 V2.3 §4.8 / §7.6）。
 
 队列划分沿用文档建议：`safety` / `critical` / `default` / `ai` / `file` /
-`indexing` / `notification` / `maintenance`。当前只启用 `ai` 与 `maintenance`
-（后者承载过期数据清理，见 §19.2）。
+`indexing` / `notification` / `maintenance`。当前启用 `ai`、`indexing`、
+`notification`（主动关怀调度）与 `maintenance`（过期数据清理，见 §19.2）。
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ celery_app = Celery(
     broker=settings.celery_broker_url,
     backend=settings.celery_result_backend,
     include=[
+        "mindcare.modules.care.tasks",
         "mindcare.modules.conversation.tasks",
         "mindcare.modules.knowledge.tasks",
         "mindcare.modules.maintenance.tasks",
@@ -32,6 +33,7 @@ celery_app.conf.update(
         "mindcare.knowledge.publish_outbox": {"queue": "indexing"},
         "mindcare.knowledge.reconcile_index": {"queue": "indexing"},
         "mindcare.maintenance.purge_expired": {"queue": "maintenance"},
+        "mindcare.care.dispatch_due": {"queue": "notification"},
     },
     task_serializer="json",
     result_serializer="json",
@@ -67,6 +69,13 @@ celery_app.conf.update(
             "task": "mindcare.knowledge.reconcile_index",
             "schedule": 3600.0,
             "options": {"queue": "indexing", "expires": 3000},
+        },
+        # 主动关怀调度：每分钟一次（展开定时计划、对账卡住任务、投递到期任务）；
+        # expires 略小于间隔，避免积压后补跑一堆已过期调度
+        "care.dispatch-due": {
+            "task": "mindcare.care.dispatch_due",
+            "schedule": 60.0,
+            "options": {"queue": "notification", "expires": 50},
         },
     },
 )

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from mindcare.modules.care.application import service as care_service
 from mindcare.modules.consent.application import service as consent_service
 from mindcare.modules.consent.domain.enums import ConsentAction, ConsentType
 from mindcare.modules.identity.api.deps import current_user, db_session
@@ -65,6 +66,9 @@ def record_my_consent(
         action=payload.action,
         consent_version=payload.consent_version.strip() or consent_service.CONSENT_POLICY_VERSION,
     )
+    # 撤回主动关怀授权必须立即阻断：取消排队任务并暂停计划（阶段 10）。
+    if payload.action == ConsentAction.WITHDRAW:
+        care_service.on_consent_withdrawn(session, user.id, payload.consent_type)
     session.commit()
     current = consent_service.status_of(session, user.id, payload.consent_type)
     return ConsentOut(
