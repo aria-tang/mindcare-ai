@@ -237,16 +237,18 @@ services:
     # acks_late + 长任务：优雅停机需要时间，避免任务被中途杀死后重复执行
     stop_grace_period: 60s
     healthcheck:
-      # 问一次 ping：节点名默认 celery@<容器主机名>，grep 不到 pong 即判定不健康
+      # 问一次 ping：节点名默认 celery@<容器主机名>，grep 不到 pong 即判定不健康。
+      # celery inspect 客户端要导入整个应用（约 5~10s），因此把等待窗口放宽到 45s，
+      # 否则会出现「worker 正常但探针超时」的假不健康（实测 15s 必然超时）。
       test:
         [
           "CMD-SHELL",
-          "celery -A apps.worker.main:celery_app inspect ping -d celery@$$HOSTNAME | grep -q pong",
+          "celery -A apps.worker.main:celery_app inspect ping --timeout 5 -d celery@$$HOSTNAME | grep -q pong",
         ]
       interval: 30s
-      timeout: 15s
+      timeout: 45s
       retries: 3
-      start_period: 60s
+      start_period: 90s
     networks: [mindcare_net]
 
   # 定时任务（outbox 发布、索引对账、主动关怀调度、过期清理）必须单实例 beat，不能与 worker 合并

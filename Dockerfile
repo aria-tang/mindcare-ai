@@ -31,9 +31,11 @@ COPY pyproject.toml uv.lock README.md ./
 # --frozen         : 严格按 uv.lock 安装，禁止隐式更新锁文件
 # --no-dev         : 不装 dev 依赖组（pytest / ruff / mypy 不进生产镜像）
 # --no-install-project: 只装第三方依赖，项目包由 PYTHONPATH 提供
+# --extra embedding: 装上本地 BGE-M3 运行时（FlagEmbedding + torch），
+#                    否则知识入库/检索会降级为 embedding_unavailable
 # 注：cache mount 需要 BuildKit（Docker 23+ 默认开启）
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-project
+    uv sync --frozen --no-dev --extra embedding --no-install-project
 
 FROM python:3.13-slim AS runtime
 
