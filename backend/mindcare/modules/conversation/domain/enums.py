@@ -43,3 +43,28 @@ class ExecutionEventType(StrEnum):
     EXECUTION_STATUS = "execution_status"
     ERROR = "error"
     HEARTBEAT = "heartbeat"
+    # 阶段 5：受控能力等待用户确认 / 动作已裁定（不含凭据与原文）
+    ACTION_REQUIRED = "action_required"
+    ACTION_RESOLVED = "action_resolved"
+
+
+class PendingActionStatus(StrEnum):
+    """HITL 待确认动作状态机（阶段 5）。"""
+
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
+    EXECUTED = "executed"
+    FAILED = "failed"
+
+
+# 已裁定状态：重复提交直接返回既有结果（幂等），不再执行业务动作
+DECIDED_ACTION_STATUSES = frozenset(
+    {
+        PendingActionStatus.REJECTED,
+        PendingActionStatus.EXPIRED,
+        PendingActionStatus.EXECUTED,
+        PendingActionStatus.FAILED,
+    }
+)

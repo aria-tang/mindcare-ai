@@ -52,6 +52,11 @@
 ```text
 START -> input_safety -（限制/危机）-> safety_response -> END
                       -（允许）-> assemble_context -> plan_intent
+       -（受控能力）-> capability_guard -> capability_propose
+                        -> capability_await（interrupt，等待确认）
+                             ->（确认）capability_execute -> capability_done
+                             ->（拒绝）capability_skip    -> capability_done
+                        ->（拦截）capability_done
        -> {memory_retrieval | rag_retrieval}（按需并行） -> merge_results
        -> draft_response -> output_safety -> END
 ```
@@ -89,13 +94,37 @@ START -> input_safety -（限制/危机）-> safety_response -> END
 | 项 | 现状 |
 |---|---|
 | L3 Memory/RAG 子图 | 未拆子图，按节点组实现（§15.1.3 允许 MVP 用受约束节点组） |
-| L4 HITL `interrupt`/`resume` | 未实现；`waiting_user`/`expired` 状态与审批 API 留待工具审批阶段 |
-| `authorize_actions` / `execute_actions` | 未入图；现有工具推荐只做只读建议，无副作用 |
-| Growth/Practice、Proactive Care 子图 | 保持阶段 8/10 的 Service 直接调用，未迁入主图 |
-| 节点级取消检查 | 仅流式边界检查；图内的模型调用/检索前后检查待与超时策略一并落地 |
+| L4 HITL `interrupt`/`resume` | **阶段 5 已实现**（见 §7） |
+| `authorize_actions` / `execute_actions` | **阶段 5 已实现**：`capability_guard` + `capability_await` + `capability_execute` |
+| Growth/Practice、Proactive Care 子图 | Growth/Practice 已入主图（受控节点）；Care 为独立受控子图，由 Celery 触发 |
+| 节点级取消检查 | 已覆盖受控能力节点（`ensure_execution_active`）；检索/生成仍只在流式边界检查 |
 | Checkpoint 加密与清理任务 | 未实现；当前靠 24 小时 TTL 回收，State 不含凭据与完整档案 |
 | Token 逐片流式 | 仍为「完整生成 + 整体审查后发送」（§15.15 第 3 条的默认策略） |
-| `current_node` / `waiting_since` 等审计列 | 未新增，执行进度仍以事件表为准 |
+| `current_node` / `waiting_since` 等审计列 | 未新增，执行进度仍以事件表 + `node_traces` 为准 |
+
+### 7. 阶段 5：受控能力与 HITL（2026-12-23）
+
+- **能力选择权归服务端**：受控能力只接受请求体 `capability_request.capabilities` 命中
+  `guards.CAPABILITY_SPECS` 白名单（`growth` / `practice`），参数按能力声明校验并脱敏；
+  模型输出不参与能力选择，未知能力在 API 层 422、在图内被 `capability_guard` 拦截。
+- **门禁顺序固定**：Safety（`restricted`/`safety_decision`）→ 能力白名单 → 参数校验 →
+  Consent（能力级 + 工具级 `contraindications.consent_scopes`）。任一步失败即 `blocked`，
+  不进入确认流程、不产生副作用。
+- **HITL 事实在 MySQL**：`agent_pending_actions` 保存动作类型、公开 ID、脱敏短参数、
+  过期时间与状态机（`pending/approved/rejected/expired/executed/failed`）。
+  `interrupt()` 由 Checkpoint 承载，Checkpoint 丢失时动作无法恢复（返回 410，不执行）。
+  `idempotency_key = hitl:{thread_id}:{capability}:{action_type}` 保证同线程同动作只落一条。
+- **恢复必须重新鉴权**：`POST /agent-executions/{id}/pending-actions/{action_id}/decide`
+  校验 JWT 当前用户 + 执行/动作归属 + 超时，再 `Command(resume=...)`；`capability_execute`
+  在恢复后重新读取账户状态、重新校验 Consent、检查取消状态，之后才执行动作。
+- **节点级预算**：`agent_node_timeout_seconds`（超预算抛 `CapabilityTimeout`，不提交）、
+  `agent_node_max_attempts` + `agent_node_retry_backoff_seconds`（仅对 `OperationalError`/`TimeoutError` 重试）、
+  幂等键去重（重复确认返回既有结果）。
+- **可观测**：`telemetry.traced` 装饰主图全部节点与三个关怀节点，记录
+  `{node, branch, status, latency_ms, reason}`；`node_traces` 追加限长 40 条；
+  `interrupt` 记为 `interrupted` 而非失败。回放测试断言同一初始 State 两次执行节点序列一致。
+- **主动关怀子图**：`care_batch_guard -> care_dispatch -> care_summarize`，无 Checkpointer，
+  逐条授权/计划/频控/静默/Safety 复核仍在服务层，通知投递仍在 Celery 任务内。
 
 ## 影响
 
@@ -110,4 +139,7 @@ START -> input_safety -（限制/危机）-> safety_response -> END
 
 `tests/test_agent_graph.py`：条件边白名单与零分支、`warnings` reducer 上限、主图节点清单、
 Checkpointer 后端选择与 `thread_id` 生成、端到端执行记录 `thread_id` 与 Checkpoint 可读。
+`tests/test_agent_capabilities.py`（阶段 5）：State 字段白名单与凭据禁用键、节点追踪耗时/状态/上限、
+能力白名单与参数脱敏校验、Safety 优先拦截、受控能力路由分支、重试与超时预算、
+HITL 幂等键、确认后落库 / 拒绝不落库 / 超时不执行、回放节点序列一致、关怀子图追踪。
 既有 `tests/test_conversation.py`、`tests/test_safety.py` 覆盖普通回合、SSE 续传、取消与危机分支。

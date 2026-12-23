@@ -49,6 +49,15 @@ class Settings(BaseSettings):
     checkpoint_redis_url: str = "redis://127.0.0.1:6390/0"
     checkpoint_ttl_minutes: int = 1440
 
+    # 阶段 5：受控能力 / HITL / 节点级预算
+    # 待确认动作的有效期：超时后一律不执行，必须由用户重新发起
+    agent_hitl_timeout_minutes: int = 30
+    # 单个受控节点的执行预算（秒）：超出即中止，不提交副作用
+    agent_node_timeout_seconds: float = 5.0
+    # 可重试故障的节点级最大尝试次数与退避间隔（秒）
+    agent_node_max_attempts: int = 2
+    agent_node_retry_backoff_seconds: float = 0.2
+
     # MinIO
     minio_endpoint: str = "127.0.0.1:9000"
     minio_access_key_reference: str = "CHANGE_ME"

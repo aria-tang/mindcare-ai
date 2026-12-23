@@ -21,6 +21,7 @@ from mindcare.modules.conversation.domain.enums import (
     ExecutionStatus,
     MessageRole,
     MessageStatus,
+    PendingActionStatus,
 )
 
 
@@ -188,3 +189,51 @@ class AgentExecutionEvent(IdMixin, Base):
     created_at: Mapped[datetime] = mapped_column(
         DATETIME(fsp=3), nullable=False, server_default=func.now()
     )
+
+
+class PendingAction(IdMixin, TimestampMixin, Base):
+    """HITL 待确认动作（阶段 5）。
+
+    约束：
+      - 只存「动作类型 + 公开 ID + 脱敏短参数」，不存凭据、完整 Prompt 或原始对话；
+      - `(idempotency_key)` 唯一：同一线程同一动作重复暂停不会产生多条待确认记录；
+      - 权威状态在 MySQL，Checkpoint 过期不改变业务事实，只是无法再恢复执行；
+      - 超时（`expires_at`）后不得执行，必须由用户重新发起。
+    """
+
+    __tablename__ = "agent_pending_actions"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_agent_pending_actions_idem"),
+        Index("ix_agent_pending_actions_user_status", "user_id", "status"),
+        Index("ix_agent_pending_actions_execution", "execution_id", "created_at"),
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        BIGINT(unsigned=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    conversation_id: Mapped[int | None] = mapped_column(
+        BIGINT(unsigned=True), ForeignKey("conversations.id", ondelete="CASCADE"), nullable=True
+    )
+    execution_id: Mapped[int] = mapped_column(
+        BIGINT(unsigned=True),
+        ForeignKey("agent_executions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    # 与 LangGraph Checkpoint 对应的执行线程（恢复时用于 resume）
+    thread_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    capability: Mapped[str] = mapped_column(String(32), nullable=False)
+    action_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    prompt_text: Mapped[str] = mapped_column(String(500), nullable=False)
+    status: Mapped[PendingActionStatus] = mapped_column(
+        _enum(PendingActionStatus, "pending_action_status"),
+        nullable=False,
+        default=PendingActionStatus.PENDING,
+    )
+    expires_at: Mapped[datetime] = mapped_column(DATETIME(fsp=3), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=3), nullable=True)
+    decided_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    result_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    idempotency_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)

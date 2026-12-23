@@ -221,8 +221,13 @@ def prepare_turn(
     *,
     content: str,
     attachment_ids: list[str] | None = None,
+    capability_request: dict | None = None,
 ) -> tuple[Message, AgentExecution]:
-    """同步输入校验 + 用户消息与执行记录落库（事务内，由调用方提交）。"""
+    """同步输入校验 + 用户消息与执行记录落库（事务内，由调用方提交）。
+
+    `capability_request`：受控能力请求（阶段 5），只写入消息元数据；能力白名单
+    与参数校验在图内 `capability_guard` 节点再次执行，此处只阻断明显非法输入。
+    """
     conversation = get_conversation_scoped(
         session, user, conversation_public_id, for_update=True
     )
@@ -250,6 +255,9 @@ def prepare_turn(
             _db_max_message_sequence(session, conversation.id),
         ),
         created_at=now,
+        content_json=(
+            {"capability_request": capability_request} if capability_request else None
+        ),
     )
     session.add(user_message)
     session.flush()

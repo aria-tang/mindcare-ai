@@ -23,6 +23,8 @@ from sqlalchemy.orm import Session
 
 from mindcare.agent_runtime.checkpointer import new_thread_id
 from mindcare.agent_runtime.graph import build_initial_state, run_turn
+from mindcare.agent_runtime.guards import CAPABILITY_SPECS
+from mindcare.agent_runtime.hitl import persist_pending_action
 from mindcare.ai.application.model_logs import record_model_call
 from mindcare.ai.gateway import ModelCallError, ModelConfigurationError
 from mindcare.ai.prompts import PromptCode, get_prompt
@@ -133,6 +135,22 @@ def execute_turn(execution_public_id: str) -> str:
 # ------------------------------------------------------------------ 准备
 
 
+def _read_capability_request(user_message: Message | None) -> dict:
+    """从输入消息的元数据读取受控能力请求（仅白名单能力保留，其余丢弃）。"""
+    if user_message is None or not isinstance(user_message.content_json, dict):
+        return {}
+    raw = user_message.content_json.get("capability_request")
+    if not isinstance(raw, dict):
+        return {}
+    capabilities = [
+        str(name).strip().lower()
+        for name in (raw.get("capabilities") or [])
+        if str(name).strip().lower() in CAPABILITY_SPECS
+    ]
+    params = raw.get("params") if isinstance(raw.get("params"), dict) else {}
+    return {"capabilities": capabilities[:2], "params": params}
+
+
 def _prepare_execution(
     execution_public_id: str,
 ) -> tuple[int, int, str, dict] | str:
@@ -161,6 +179,8 @@ def _prepare_execution(
             else None
         )
         user_text = user_message.content_text if user_message else ""
+        # 受控能力请求由客户端显式声明（服务端校验白名单），不从模型输出推断
+        capability_request = _read_capability_request(user_message)
 
         try:
             input_result = ensure_input_assessment(
@@ -209,10 +229,13 @@ def _prepare_execution(
             assistant_message_id=assistant.id,
             execution_id=execution.id,
             execution_public_id=execution.public_id,
+            thread_id=thread_id,
             trace_id=execution.trace_id,
             request_id=execution.trace_id,
             user_message=user_text or "",
             restricted=restricted,
+            requested_capabilities=capability_request.get("capabilities"),
+            capability_params=capability_request.get("params"),
         )
         return execution.id, assistant.id, thread_id, state
 
@@ -269,6 +292,10 @@ def _emit_outcome(
 
         if _stream_text(session, execution, assistant, text):
             return ExecutionStatus.CANCELLED.value
+
+        # 阶段 5：图停在待确认中断处 -> 落待确认动作并推送 action_required
+        if state.get("status") == "waiting_user" and state.get("pending_action"):
+            _register_pending_action(session, execution, state)
 
         if kind == "crisis_support":
             _finalize(
@@ -418,6 +445,39 @@ def _start_message(
         model_name=settings.model_name,
         prompt_version=get_prompt(PromptCode.SYSTEM_BASE).version_ref,
     )
+
+
+def _register_pending_action(session: Session, execution: AgentExecution, state: dict) -> None:
+    """把待确认动作落库并推送 `action_required`（内容已脱敏，无凭据与原文）。"""
+    try:
+        row = persist_pending_action(session, state)
+        append_event(
+            session,
+            execution,
+            ExecutionEventType.ACTION_REQUIRED,
+            {
+                "action_id": row.public_id,
+                "capability": row.capability,
+                "action_type": row.action_type,
+                "prompt_text": row.prompt_text,
+                "params": row.payload_json or {},
+                "expires_at": row.expires_at.isoformat(timespec="seconds") + "Z",
+            },
+        )
+        session.commit()
+        log.info(
+            "chat.action_required",
+            execution_id=execution.public_id,
+            action_id=row.public_id,
+            capability=row.capability,
+        )
+    except Exception as exc:  # noqa: BLE001 - 落库失败不改变本轮回复终态
+        session.rollback()
+        log.warning(
+            "chat.action_required_persist_failed",
+            execution_id=execution.public_id,
+            error_type=type(exc).__name__,
+        )
 
 
 def _append_safety_notice(

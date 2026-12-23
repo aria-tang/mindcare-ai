@@ -12,5 +12,18 @@ from mindcare.modules.maintenance.application.cleanup import purge_expired
 
 @celery_app.task(name="mindcare.maintenance.purge_expired")
 def purge_expired_task() -> dict[str, int]:
-    """清理过期的上传意图与幂等键，返回各类清理条数。"""
-    return purge_expired().as_dict()
+    """清理过期的上传意图与幂等键，并把超时未决的待确认动作置为 expired。"""
+    stats = purge_expired().as_dict()
+    stats["pending_actions_expired"] = _expire_pending_actions()
+    return stats
+
+
+def _expire_pending_actions() -> int:
+    """超时未决的 HITL 动作置 expired（执行前仍会逐条复核，双重保险）。"""
+    from mindcare.agent_runtime.hitl import expire_stale
+    from mindcare.infrastructure.db.session import SessionLocal
+
+    with SessionLocal() as session:
+        count = expire_stale(session)
+        session.commit()
+    return count

@@ -26,6 +26,7 @@ from mindcare.modules.conversation.infrastructure.models import (
     Message,
     MessageAttachment,
     MessageSource,
+    PendingAction,
 )
 from mindcare.modules.emotion.infrastructure.models import (
     EmotionRecord,
@@ -136,6 +137,7 @@ __all__ = [
     "PracticeFeedback",
     "PracticeSession",
     "PracticeSessionEvent",
+    "PendingAction",
     "RefreshToken",
     "RecommendationFeedback",
     "RetrievalEvaluation",

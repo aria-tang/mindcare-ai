@@ -88,7 +88,7 @@ def test_merge_warnings_is_bounded_and_ordered() -> None:
 
 
 def test_main_graph_contains_documented_nodes() -> None:
-    """主图节点清单与 §15.2.2 对齐（不含 L4 的 HITL/工具执行节点）。"""
+    """主图节点清单与 §15.2.2 对齐（含阶段 5 的受控能力与 HITL 节点）。"""
     nodes = set(build_main_graph().get_graph().nodes)
     assert {
         "input_safety",
@@ -100,6 +100,9 @@ def test_main_graph_contains_documented_nodes() -> None:
         "draft_response",
         "output_safety",
         "safety_response",
+        "capability_guard",
+        "capability_await",
+        "capability_execute",
     } <= nodes
 
 

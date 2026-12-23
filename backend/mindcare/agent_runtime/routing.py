@@ -21,6 +21,10 @@ CAPABILITY_NODES: dict[str, str] = {
 
 MERGE_NODE = "merge_results"
 
+# 受控能力（阶段 5）：有副作用，必须先过门禁与用户确认，不与检索分支并行
+CAPABILITY_GUARD_NODE = "capability_guard"
+CONTROLLED_CAPABILITIES: tuple[str, ...] = ("growth", "practice")
+
 
 def route_after_input_safety(state: AgentState) -> Literal["safety_response", "assemble_context"]:
     """Input Safety 命中限制时进入静态危机支持分支，其余进入常规流程。"""
@@ -32,3 +36,16 @@ def select_capabilities(state: AgentState) -> list[str]:
     selected = state.get("selected_capabilities") or []
     nodes = [CAPABILITY_NODES[name] for name in selected if name in CAPABILITY_NODES]
     return nodes or [MERGE_NODE]
+
+
+def select_controlled_capabilities(state: AgentState) -> list[str]:
+    """筛出本轮请求的受控能力（白名单内才保留，未知能力直接丢弃）。"""
+    requested = state.get("requested_capabilities") or []
+    return [name for name in requested if name in CONTROLLED_CAPABILITIES]
+
+
+def route_after_plan_intent(state: AgentState) -> str | list[str]:
+    """有受控能力请求时先走门禁；否则按原逻辑并行检索。"""
+    if select_controlled_capabilities(state):
+        return CAPABILITY_GUARD_NODE
+    return select_capabilities(state)

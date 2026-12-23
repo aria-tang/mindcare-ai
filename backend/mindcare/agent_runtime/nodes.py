@@ -245,9 +245,16 @@ def rag_retrieval(state: AgentState) -> dict:
 
 
 def merge_results(state: AgentState) -> dict:
-    """按固定顺序组装系统上下文块（记忆 -> 知识/降级指令），保持可重复。"""
+    """按固定顺序组装系统上下文块（业务动作事实 -> 记忆 -> 知识/降级指令）。"""
     blocks: list[str] = []
     warnings: list[dict] = []
+
+    # 受控能力的业务事实块必须最先注入：模型只能如实转述，不能自行编造结果
+    capability = state.get("capability_result") or {}
+    if capability.get("system_block"):
+        blocks.append(capability["system_block"])
+    if capability.get("outcome") in {"failed", "blocked"}:
+        warnings.append({"code": f"capability_{capability.get('outcome')}"})
 
     memory = state.get("memory_result") or {}
     if memory.get("block"):

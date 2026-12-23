@@ -12,16 +12,18 @@ from typing import Any
 
 from mindcare.core.celery_app import celery_app
 from mindcare.core.logging import get_logger
-from mindcare.infrastructure.db.session import SessionLocal
 
 log = get_logger("care.tasks")
 
 
 @celery_app.task(name="mindcare.care.dispatch_due")
 def dispatch_due_task() -> dict[str, Any]:
-    with SessionLocal() as session:
-        from mindcare.modules.care.application import service
+    """按受控子图执行一次批次调度（门禁 -> 投递 -> 汇总，均带节点追踪）。"""
+    from mindcare.agent_runtime.care_graph import run_care_dispatch
 
-        stats = service.dispatch_due(session)
-        session.commit()
+    result = run_care_dispatch()
+    stats = dict(result.get("stats") or {})
+    # 保留原有返回结构（统计字段直出），附加追踪与告警供排障使用
+    stats["warnings"] = result.get("warnings") or []
+    stats["node_traces"] = result.get("node_traces") or []
     return stats

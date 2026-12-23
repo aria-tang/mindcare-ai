@@ -10,6 +10,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from mindcare.agent_runtime import hitl
+from mindcare.agent_runtime.guards import CAPABILITY_SPECS
+from mindcare.agent_runtime.hitl import HitlInvalidState, HitlStateUnavailable
 from mindcare.core.config import get_settings
 from mindcare.infrastructure.db.session import SessionLocal
 from mindcare.modules.conversation.application.service import (
@@ -96,17 +99,46 @@ class CancelOut(BaseModel):
     status: str
 
 
+class CapabilityRequestIn(BaseModel):
+    """受控能力请求（阶段 5）：能力名必须在白名单内，参数由图内门禁再校验。"""
+
+    capabilities: list[str] = Field(default_factory=list, max_length=2)
+    params: dict | None = None
+
+
 class SendMessageIn(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
     attachments: list[str] = Field(default_factory=list, max_length=5)
     client_message_id: str | None = Field(default=None, max_length=64)
     response_mode: Literal["stream", "sync"] = "stream"
+    capability_request: CapabilityRequestIn | None = None
+
+
+class PendingActionDecideIn(BaseModel):
+    """待确认动作裁定：只接受 approve / reject，重复提交幂等。"""
+
+    decision: Literal["approve", "reject"]
 
 
 class SendMessageOut(BaseModel):
     user_message: MessageOut
     assistant_message: MessageOut | None
     execution: ExecutionOut
+
+
+def _capability_request(payload: SendMessageIn) -> dict | None:
+    """校验并归一化受控能力请求；未知能力直接 422，不进入执行队列。"""
+    request = payload.capability_request
+    if request is None or not request.capabilities:
+        return None
+    normalized: list[str] = []
+    for name in request.capabilities:
+        capability = str(name).strip().lower()
+        if capability not in CAPABILITY_SPECS:
+            raise ValueError(f"不支持的能力：{name}")
+        if capability not in normalized:
+            normalized.append(capability)
+    return {"capabilities": normalized, "params": request.params or {}}
 
 
 def _iso(value) -> str | None:
@@ -372,6 +404,7 @@ def send_message(
             conversation_id,
             content=payload.content,
             attachment_ids=payload.attachments,
+            capability_request=_capability_request(payload),
         )
     except (NotFoundError, ForbiddenError, ValueError, SafetyUnavailableError) as exc:
         session.rollback()
@@ -464,6 +497,44 @@ def send_message(
             row.response_status = 200
             row.response_json = stored_payload
             writer.commit()
+    return result
+
+
+@router.post("/agent-executions/{execution_id}/pending-actions/{action_id}/decide")
+def decide_pending_action(
+    execution_id: str,
+    action_id: str,
+    payload: PendingActionDecideIn,
+    user: User = Depends(current_user),
+    session: Session = Depends(db_session),
+):
+    """确认或拒绝待确认动作（阶段 5）。
+
+    - 重新鉴权：JWT 当前用户 + 执行记录/动作归属校验；
+    - 超时：已过期动作直接置 expired，不执行；
+    - 恢复前重新检查 Consent（在 `capability_execute` 内再次执行）；
+    - 已裁定重复提交返回既有结果（幂等）。
+    """
+    try:
+        result = hitl.decide(
+            session,
+            user,
+            execution_public_id=execution_id,
+            action_public_id=action_id,
+            decision=payload.decision,
+        )
+    except HitlStateUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail={"code": exc.code, "message": str(exc)},
+        ) from exc
+    except HitlInvalidState as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": exc.code, "message": str(exc)},
+        ) from exc
+    except (NotFoundError, ForbiddenError, ValueError) as exc:
+        raise _error(exc) from exc
     return result
 
 
