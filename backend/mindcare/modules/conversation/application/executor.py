@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -25,6 +26,7 @@ from mindcare.agent_runtime.checkpointer import new_thread_id
 from mindcare.agent_runtime.graph import build_initial_state, run_turn
 from mindcare.agent_runtime.guards import CAPABILITY_SPECS
 from mindcare.agent_runtime.hitl import persist_pending_action
+from mindcare.agent_runtime.state import AgentState
 from mindcare.ai.application.model_logs import record_model_call
 from mindcare.ai.gateway import ModelCallError, ModelConfigurationError
 from mindcare.ai.prompts import PromptCode, get_prompt
@@ -128,7 +130,8 @@ def execute_turn(execution_public_id: str) -> str:
         execution_public_id,
         execution_id=execution_id,
         assistant_id=assistant_id,
-        state=final_state,
+        # 图返回的是 TypedDict State，输出侧只按 dict 读取，此处做一次类型收敛
+        state=cast(dict, final_state),
     )
 
 
@@ -153,7 +156,7 @@ def _read_capability_request(user_message: Message | None) -> dict:
 
 def _prepare_execution(
     execution_public_id: str,
-) -> tuple[int, int, str, dict] | str:
+) -> tuple[int, int, str, AgentState] | str:
     """同步输入校验 + 建助手消息 + 事件落库；返回图执行所需的最小上下文。
 
     返回字符串表示已提前结束（记录缺失、幂等跳过或安全服务不可用）。
@@ -224,7 +227,8 @@ def _prepare_execution(
 
         state = build_initial_state(
             user_id=execution.user_id,
-            conversation_id=execution.conversation_id,
+            # 执行记录始终由消息创建，conversation_id 实际非空（列可为空仅为外键删除兼容）
+            conversation_id=cast(int, execution.conversation_id),
             message_id=execution.input_message_id,
             assistant_message_id=assistant.id,
             execution_id=execution.id,

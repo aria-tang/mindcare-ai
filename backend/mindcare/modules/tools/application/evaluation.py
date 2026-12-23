@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -87,15 +88,21 @@ def load_dataset(path: Path | str | None = None) -> tuple[dict, list[EvalSample]
     return meta, samples, int(payload.get("k", 3))
 
 
-def _published_candidates(session: Session) -> list[policy.CandidateTool]:
-    rows = session.execute(
+def _published_candidates(
+    session: Session, *, codes: Collection[str] | None = None
+) -> list[policy.CandidateTool]:
+    statement = (
         select(Tool, ToolVersion)
         .join(ToolVersion, ToolVersion.id == Tool.current_version_id)
         .where(
             Tool.status.in_(RECOMMENDABLE_TOOL_STATUSES),
             ToolVersion.review_status.in_(RECOMMENDABLE_VERSION_STATUSES),
         )
-    ).all()
+    )
+    if codes is not None:
+        # 允许只评测指定工具子集，避免库内其它已发布工具干扰指标
+        statement = statement.where(Tool.code.in_(list(codes)))
+    rows = session.execute(statement).all()
     return [
         policy.CandidateTool(
             tool_id=tool.id,
@@ -117,10 +124,11 @@ def evaluate(
     *,
     dataset_path: Path | str | None = None,
     k: int | None = None,
+    codes: Collection[str] | None = None,
 ) -> EvalReport:
     meta, samples, default_k = load_dataset(dataset_path)
     top_k = k or default_k
-    tools = _published_candidates(session)
+    tools = _published_candidates(session, codes=codes)
 
     precision_total = 0.0
     violations = 0

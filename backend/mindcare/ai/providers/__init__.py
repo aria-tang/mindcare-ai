@@ -7,10 +7,12 @@
 
 from __future__ import annotations
 
+from mindcare.ai.providers.base import ChatProvider
 from mindcare.ai.providers.deepseek import DeepSeekChatProvider
 from mindcare.ai.providers.stub import StubChatProvider
 
-PROVIDERS = {
+# 显式标注取值类型：字面量推断会把类对象收敛为元类，导致 `from_settings` 无法解析
+PROVIDERS: dict[str, type[ChatProvider]] = {
     "deepseek": DeepSeekChatProvider,
     "stub": StubChatProvider,
 }

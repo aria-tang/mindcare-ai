@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 PACK_DIR = Path(__file__).with_name("packs")
 # 知识内容按主题拆文件，便于逐篇评审与版本对照
@@ -310,7 +310,9 @@ def _validate_content(content: Any, where: str) -> None:
     _validate_fields(content.get("input_fields"), f"{where}.content.input_fields", minimum=1)
     feedback_fields = content.get("feedback_fields")
     _validate_fields(feedback_fields, f"{where}.content.feedback_fields", minimum=3)
-    unknown_feedback = {item["key"] for item in feedback_fields} - ALLOWED_FEEDBACK_KEYS
+    # 上一行已校验 feedback_fields 必为列表，cast 仅补类型信息，不改运行时行为
+    feedback_items = cast(list[dict], feedback_fields)
+    unknown_feedback = {item["key"] for item in feedback_items} - ALLOWED_FEEDBACK_KEYS
     if unknown_feedback:
         raise ContentPackError(
             f"{where}.content.feedback_fields 含未支持字段：{sorted(unknown_feedback)}"

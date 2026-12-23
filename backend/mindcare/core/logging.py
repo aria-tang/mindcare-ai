@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import sys
+from collections.abc import MutableMapping
 from typing import Any
 
 import structlog
@@ -27,7 +28,9 @@ SENSITIVE_KEY_PARTS = (
 REDACTED = "***REDACTED***"
 
 
-def _redact_sensitive(_: Any, __: str, event_dict: dict) -> dict:
+def _redact_sensitive(
+    _: Any, __: str, event_dict: MutableMapping[str, Any]
+) -> MutableMapping[str, Any]:
     for key in list(event_dict.keys()):
         if any(part in key.lower() for part in SENSITIVE_KEY_PARTS):
             event_dict[key] = REDACTED

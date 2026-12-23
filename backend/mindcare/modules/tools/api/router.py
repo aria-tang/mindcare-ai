@@ -513,7 +513,7 @@ def get_tool(
     session: Session = Depends(db_session),
 ) -> ToolDetailOut:
     try:
-        tool, _, versions = catalog.get_tool_detail(session, tool_id)
+        tool, _category, versions = catalog.get_tool_detail(session, tool_id)
         return ToolDetailOut(
             tool=_tool_out(session, tool),
             versions=[_version_out(version) for version in versions],
@@ -699,7 +699,7 @@ def get_published_tool(
     session: Session = Depends(db_session),
 ) -> ToolDetailOut:
     try:
-        tool, _, versions = catalog.get_tool_detail(
+        tool, _category, versions = catalog.get_tool_detail(
             session, tool_id, published_only=True
         )
         published = [

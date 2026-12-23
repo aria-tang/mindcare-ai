@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, cast
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -382,7 +382,8 @@ def send_message(
         execution_id = stored.get("execution_id")
         if wants_stream:
             return StreamingResponse(
-                stream_execution_events(execution_id, 0),
+                # 重放命中说明首请求已完成，payload 中必然带有 execution_id（公开 ID）
+                stream_execution_events(cast(str, execution_id), 0),
                 media_type="text/event-stream",
                 headers=SSE_HEADERS,
             )

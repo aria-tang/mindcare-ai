@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from mindcare.agent_runtime.guards import CAPABILITY_SPECS
+from mindcare.agent_runtime.state import AgentState
 from mindcare.core.config import get_settings
 from mindcare.core.logging import get_logger
 from mindcare.infrastructure.db.session import SessionLocal
@@ -294,7 +295,7 @@ def decide(
         return _result_payload(stored)
 
 
-def _resume(row: PendingAction, decision: str) -> dict:
+def _resume(row: PendingAction, decision: str) -> AgentState:
     """调用主图恢复接口（延迟导入，避免图 <-> HITL 循环依赖）。"""
     from mindcare.agent_runtime.graph import resume_turn
 

@@ -1,0 +1,284 @@
+{
+  "name": "mindcare-content-retrieval-eval",
+  "version": "v1",
+  "k": 5,
+  "description": "阶段 7 检索评测集：语料为 Phase 6 知识内容包的 30 篇文章（运行时从内容包加载，不在此文件中重复正文），查询为用户口语化提问，相关文章为人工标注。用于 Recall@K / MRR / nDCG@K 基线对比。",
+  "queries": [
+    {
+      "id": "emo-01",
+      "topic": "情绪认知",
+      "query": "心里堵得慌，又说不出到底是什么感觉",
+      "relevant_titles": [
+        "给情绪命名：从「难受」到说得清",
+        "情绪是信号，不是判决"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "emo-02",
+      "topic": "情绪认知",
+      "query": "有负面情绪是不是应该压下去，不要表现出来",
+      "relevant_titles": [
+        "压住情绪要付的账"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "emo-03",
+      "topic": "情绪认知",
+      "query": "一紧张就心跳加快、手心出汗，这正常吗",
+      "relevant_titles": [
+        "情绪的身体信号：先听见身体"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "emo-04",
+      "topic": "情绪认知",
+      "query": "情绪日记到底该怎么写才有用",
+      "relevant_titles": [
+        "情绪记录怎么写才有效"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "emo-05",
+      "topic": "情绪认知",
+      "query": "经常难过是不是说明我心理有问题",
+      "relevant_titles": [
+        "情绪是信号，不是判决",
+        "正常焦虑，还是需要求助的焦虑"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "str-01",
+      "topic": "压力管理",
+      "query": "最近工作压力特别大，整个人一直绷着",
+      "relevant_titles": [
+        "压力反应的三个通道",
+        "被激活时，先降唤醒再讲道理"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "str-02",
+      "topic": "压力管理",
+      "query": "压力大的时候应该先做什么",
+      "relevant_titles": [
+        "被激活时，先降唤醒再讲道理",
+        "压力反应的三个通道"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "str-03",
+      "topic": "压力管理",
+      "query": "事情太多理不清，越想越乱",
+      "relevant_titles": [
+        "把一团压力拆成可控与不可控"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "str-04",
+      "topic": "压力管理",
+      "query": "周末休息了两天还是觉得很累",
+      "relevant_titles": [
+        "恢复不是躺平：三种有效恢复"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "str-05",
+      "topic": "压力管理",
+      "query": "下班以后脑子里还在想工作的事",
+      "relevant_titles": [
+        "下班后的心理边界"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "anx-01",
+      "topic": "焦虑与担忧",
+      "query": "总是担心各种事情，是不是已经算焦虑症了",
+      "relevant_titles": [
+        "正常焦虑，还是需要求助的焦虑"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "anx-02",
+      "topic": "焦虑与担忧",
+      "query": "反复想同一件事，这算计划还是瞎担心",
+      "relevant_titles": [
+        "担忧和计划的区别"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "anx-03",
+      "topic": "焦虑与担忧",
+      "query": "越害怕越躲着，结果越来越怕",
+      "relevant_titles": [
+        "回避为什么让焦虑变大"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "anx-04",
+      "topic": "焦虑与担忧",
+      "query": "现在就很慌，怎么让自己先冷静下来",
+      "relevant_titles": [
+        "焦虑强烈时可以先做什么"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "anx-05",
+      "topic": "焦虑与担忧",
+      "query": "什么情况下应该去看心理医生",
+      "relevant_titles": [
+        "什么时候该找专业帮助"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "self-01",
+      "topic": "自我认知",
+      "query": "心里总有个声音说我什么都做不好",
+      "relevant_titles": [
+        "认出你内在的那个批评者"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "self-02",
+      "topic": "自我认知",
+      "query": "对自己宽容一点会不会变成纵容自己",
+      "relevant_titles": [
+        "自我关怀不是放纵"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "self-03",
+      "topic": "自我认知",
+      "query": "我好像不知道自己擅长什么",
+      "relevant_titles": [
+        "优势是可重复的行为模式"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "self-04",
+      "topic": "自我认知",
+      "query": "想搞清楚自己到底在意什么、想过什么样的生活",
+      "relevant_titles": [
+        "价值观澄清：你真正在意什么"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "self-05",
+      "topic": "自我认知",
+      "query": "什么都想做到完美，结果迟迟不敢开始",
+      "relevant_titles": [
+        "完美主义与「够好」的标准"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "rel-01",
+      "topic": "人际关系",
+      "query": "怎么拒绝别人又不伤感情",
+      "relevant_titles": [
+        "边界不是拒绝：四个层次"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "rel-02",
+      "topic": "人际关系",
+      "query": "伴侣说话总是在指责我，我该怎么回应",
+      "relevant_titles": [
+        "把指责换成表达"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "rel-03",
+      "topic": "人际关系",
+      "query": "刚吵完架，怎么才能和好",
+      "relevant_titles": [
+        "冲突后的修复更重要"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "rel-04",
+      "topic": "人际关系",
+      "query": "很难开口请别人帮忙，怕麻烦到人家",
+      "relevant_titles": [
+        "如何向他人求助"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "rel-05",
+      "topic": "人际关系",
+      "query": "跟某些人相处完感觉特别累",
+      "relevant_titles": [
+        "识别消耗性关系"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "sle-01",
+      "topic": "睡眠与生活习惯",
+      "query": "为什么我一躺下就睡不着",
+      "relevant_titles": [
+        "睡眠由两个系统共同决定",
+        "睡眠卫生：六件可执行的事"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "sle-02",
+      "topic": "睡眠与生活习惯",
+      "query": "睡前喝咖啡会影响入睡吗",
+      "relevant_titles": [
+        "屏幕、咖啡因与作息节律",
+        "睡眠卫生：六件可执行的事"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "sle-03",
+      "topic": "睡眠与生活习惯",
+      "query": "想改善睡眠，有哪些具体能做的事",
+      "relevant_titles": [
+        "睡眠卫生：六件可执行的事"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "sle-04",
+      "topic": "睡眠与生活习惯",
+      "query": "听说失眠可以用 CBT-I，那是什么",
+      "relevant_titles": [
+        "失眠的认知行为方法（CBT-I）概要"
+      ],
+      "human_top1_relevant": true
+    },
+    {
+      "id": "hab-01",
+      "topic": "睡眠与生活习惯",
+      "query": "想养成运动习惯，但总是坚持不下来",
+      "relevant_titles": [
+        "习惯养成：从最小动作开始"
+      ],
+      "human_top1_relevant": true
+    }
+  ]
+}

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -131,6 +132,8 @@ def _index_knowledge_version(
         _mark_chunks(session, version.id, ChunkIndexStatus.DELETED)
         return
 
+    # retrievable 为真已蕴含 document 非空，此处 cast 仅让类型收窄，不改运行时行为
+    document = cast(KnowledgeDocument, document)
     base = session.get(KnowledgeBase, document.knowledge_base_id)
     chunks = list(
         session.scalars(

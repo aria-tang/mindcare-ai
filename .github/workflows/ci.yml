@@ -1,0 +1,152 @@
+# MindCare AI 持续集成：静态检查 + 类型检查 + 数据库迁移与测试
+#
+# 三个 job 均使用 Python 3.13 与 astral-sh/setup-uv（依赖来自 uv.lock，uv sync --frozen 保证可复现）。
+# 说明：
+#   - lint 只跑 `ruff check`，不做 `ruff format`（仓库未统一格式化，避免产生大量无关 diff）
+#   - typecheck 按仓库 pyproject 的零容忍配置执行：mypy 有任何错误即失败，CI 不放宽、不忽略
+#   - test 用 services 启动 MySQL / Redis；MinIO 与 Milvus 不在 CI 启动，
+#     相关集成用例在测试内部自动 skip（属预期，不算失败）
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# 同一分支的新推送取消旧的运行，节省 runner
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.13.17"
+
+jobs:
+  lint:
+    name: lint (ruff check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 uv 与 Python 3.13
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+          enable-cache: true
+
+      - name: 同步依赖
+        run: uv sync --frozen
+
+      # 只用 check（含 import 排序 I 规则）；禁止 ruff format，避免 CI 产出格式化 diff
+      - name: ruff check
+        run: uv run ruff check backend apps tests
+
+  typecheck:
+    name: typecheck (mypy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 uv 与 Python 3.13
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+          enable-cache: true
+
+      - name: 同步依赖
+        run: uv sync --frozen
+
+      # 配置来自 pyproject.toml 的 [tool.mypy]（packages = ["mindcare"]、mypy_path = "backend"）；
+      # 零容忍：任何类型错误都会让 job 失败，不在命令行追加 --ignore-missing-imports 之类的放宽参数
+      - name: mypy
+        run: uv run mypy
+
+  test:
+    name: test (alembic + pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      mysql:
+        image: mysql:8.0.39
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: mindcare
+          MYSQL_USER: mindcare_admin
+          MYSQL_PASSWORD: mindcare_admin
+        ports:
+          - 3306:3306
+        # 与本地 docker-compose.yml 相同的检测命令，确保迁移前 MySQL 真正可连接
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+          --health-start-period=40s
+
+      redis:
+        image: redis:6-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=3s
+          --health-retries=10
+
+    env:
+      # 连接串指向 services（CI 无 .env，全部通过环境变量注入）
+      DATABASE_URL: mysql+pymysql://mindcare_admin:mindcare_admin@127.0.0.1:3306/mindcare?charset=utf8mb4
+      REDIS_CACHE_URL: redis://127.0.0.1:6379/0
+      CELERY_BROKER_URL: redis://127.0.0.1:6379/1
+      CELERY_RESULT_BACKEND: redis://127.0.0.1:6379/2
+      # CI 未起 RedisJSON/RediSearch 实例：保持默认 backend=redis，
+      # 非 production 环境下 Checkpointer 会自动降级为进程内内存实现并打一条告警
+      CHECKPOINT_REDIS_URL: redis://127.0.0.1:6379/3
+      # 与 tests/conftest.py 取值一致，避免 CI 环境差异
+      APP_ENV: test
+      APP_LOG_LEVEL: ERROR
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 uv 与 Python 3.13
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+          enable-cache: true
+
+      - name: 同步依赖
+        run: uv sync --frozen
+
+      - name: 数据库迁移到 head
+        run: uv run alembic upgrade head
+
+      - name: alembic check（模型与迁移一致性）
+        # MySQL 已由 services 提供并等待 healthy，正常情况下这里必须“无漂移”才通过；
+        # 若 runner 侧网络/容器异常导致连不上 MySQL，则按告警跳过（不是通过），
+        # 真正的 schema 漂移（表/列/索引差异）仍然让 job 失败。
+        run: |
+          set +e
+          uv run alembic check > alembic_check.log 2>&1
+          code=$?
+          set -e
+          cat alembic_check.log
+          if [ "$code" -ne 0 ]; then
+            if grep -qE "OperationalError|Can't connect|Connection refused|Lost connection|2003|2002" alembic_check.log; then
+              echo "::warning::MySQL 不可达，跳过 alembic check（本次未校验模型与迁移一致性）"
+            else
+              echo "::error::alembic check 检测到模型与迁移不一致"
+              exit "$code"
+            fi
+          fi
+
+      - name: pytest
+        # MinIO / Milvus 未在 CI 启动，相关用例会在测试内部自动 skip（预期）
+        run: uv run pytest -q

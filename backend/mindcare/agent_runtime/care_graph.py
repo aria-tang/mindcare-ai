@@ -16,7 +16,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, NotRequired, TypedDict
+from typing import Annotated, Any, NotRequired, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
@@ -40,8 +40,12 @@ class CareBatchState(TypedDict):
     status: NotRequired[str]
 
 
+# LangGraph 的 add_node 以 dict[Any, Any] 描述节点入参（见 `StateGraph.add_node`），
+# 因此节点函数按 dict[str, Any] 标注，`CareBatchState` 仅用于声明图的 State schema。
+
+
 @traced("care_batch_guard", branch=BRANCH)
-def care_batch_guard(state: CareBatchState) -> dict:
+def care_batch_guard(state: dict[str, Any]) -> dict:
     """批次门禁：校验调度配置可用，并声明逐条复核仍由服务层执行。"""
     settings = get_settings()
     warnings: list[dict] = []
@@ -53,7 +57,7 @@ def care_batch_guard(state: CareBatchState) -> dict:
 
 
 @traced("care_dispatch", branch=BRANCH)
-def care_dispatch(state: CareBatchState) -> dict:
+def care_dispatch(state: dict[str, Any]) -> dict:
     """调用服务层调度入口：展开排期、对账、认领并投递到期任务。"""
     from mindcare.modules.care.application import service
 
@@ -64,7 +68,7 @@ def care_dispatch(state: CareBatchState) -> dict:
 
 
 @traced("care_summarize", branch=BRANCH)
-def care_summarize(state: CareBatchState) -> dict:
+def care_summarize(state: dict[str, Any]) -> dict:
     """汇总批次结果：失败条数转为告警，便于监控与回放。"""
     stats = dict(state.get("stats") or {})
     warnings = list(state.get("warnings") or [])
@@ -98,7 +102,7 @@ def build_care_graph():
 def run_care_dispatch() -> dict:
     """执行一次关怀批次，返回 `{stats, warnings, node_traces, status}`。"""
     final = build_care_graph().invoke({"node_traces": [], "warnings": [], "status": "running"})
-    result = {
+    result: dict[str, Any] = {
         "stats": final.get("stats") or {},
         "warnings": final.get("warnings") or [],
         "node_traces": final.get("node_traces") or [],

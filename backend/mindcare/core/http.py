@@ -18,7 +18,9 @@ from uuid import uuid4
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 _ENVELOPE_PREFIX = "/api/"
-_EXEMPT_PATHS = frozenset({"/health", "/healthz", "/openapi.json", "/docs", "/redoc"})
+_EXEMPT_PATHS = frozenset(
+    {"/health", "/healthz", "/readyz", "/metrics", "/openapi.json", "/docs", "/redoc"}
+)
 
 _DEFAULT_CODES = {
     400: "bad_request",

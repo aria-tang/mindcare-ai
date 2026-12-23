@@ -20,7 +20,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from mindcare.ai.bge_m3 import EmbeddingUnavailableError
@@ -561,7 +561,7 @@ def _supersede_previous_versions(
         old.status = DocumentVersionStatus.SUPERSEDED
         old.index_status = ChunkIndexStatus.DELETE_PENDING
         session.execute(
-            KnowledgeChunk.__table__.update()
+            update(KnowledgeChunk)
             .where(KnowledgeChunk.version_id == old.id)
             .values(index_status=ChunkIndexStatus.DELETE_PENDING.value)
         )
@@ -618,7 +618,7 @@ def archive_document(session: Session, document_public_id: str) -> KnowledgeDocu
         version.status = DocumentVersionStatus.SUPERSEDED
         version.index_status = ChunkIndexStatus.DELETE_PENDING
         session.execute(
-            KnowledgeChunk.__table__.update()
+            update(KnowledgeChunk)
             .where(KnowledgeChunk.version_id == version.id)
             .values(index_status=ChunkIndexStatus.DELETE_PENDING.value)
         )
@@ -652,7 +652,7 @@ def restore_document(session: Session, document_public_id: str) -> KnowledgeDocu
     latest.status = DocumentVersionStatus.PUBLISHED
     latest.index_status = ChunkIndexStatus.PENDING_SYNC
     session.execute(
-        KnowledgeChunk.__table__.update()
+        update(KnowledgeChunk)
         .where(KnowledgeChunk.version_id == latest.id)
         .values(index_status=ChunkIndexStatus.PENDING_SYNC.value)
     )
@@ -684,7 +684,7 @@ def delete_document(session: Session, document_public_id: str) -> KnowledgeDocum
     document.deleted_at = utcnow()
     document.published_version = None
     session.execute(
-        KnowledgeDocumentVersion.__table__.update()
+        update(KnowledgeDocumentVersion)
         .where(KnowledgeDocumentVersion.document_id == document.id)
         .values(
             status=DocumentVersionStatus.DELETED.value,
@@ -693,12 +693,12 @@ def delete_document(session: Session, document_public_id: str) -> KnowledgeDocum
         )
     )
     session.execute(
-        KnowledgeChunk.__table__.update()
+        update(KnowledgeChunk)
         .where(KnowledgeChunk.document_id == document.id)
         .values(index_status=ChunkIndexStatus.DELETE_PENDING.value)
     )
     session.execute(
-        KnowledgeIngestionJob.__table__.update()
+        update(KnowledgeIngestionJob)
         .where(
             KnowledgeIngestionJob.document_id == document.id,
             KnowledgeIngestionJob.status.in_(

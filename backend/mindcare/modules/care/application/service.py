@@ -15,9 +15,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import func, select, update
+from sqlalchemy import CursorResult, func, select, update
 from sqlalchemy.orm import Session
 
 from mindcare.core.config import get_settings
@@ -983,7 +983,7 @@ def dispatch_due(
     )
     for task_id in due_ids:
         # 原子认领：只有仍处于 scheduled 的任务才会被本进程处理，避免重复发送。
-        claimed = session.execute(
+        claimed_result = session.execute(
             update(CareTask)
             .where(
                 CareTask.id == task_id,
@@ -994,7 +994,9 @@ def dispatch_due(
                 started_at=current,
                 attempt_count=CareTask.attempt_count + 1,
             )
-        ).rowcount
+        )
+        # UPDATE 返回 CursorResult，其 rowcount 才是影响行数；Result 基类标注不含该属性
+        claimed = cast(CursorResult[Any], claimed_result).rowcount
         if claimed != 1:
             continue
         stats["claimed"] += 1

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import time
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
@@ -193,7 +194,7 @@ def capability_propose(state: dict) -> dict:
                     params=action_params,
                     prompt_text=f"我可以帮你创建成长目标「{action_params['title']}」。确认后才会保存。",
                 )
-                summary = {
+                summary: dict[str, Any] = {
                     "capability": "growth",
                     "action_type": spec.action_type,
                     "title": action_params["title"],

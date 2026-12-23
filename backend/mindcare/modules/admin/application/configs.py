@@ -267,6 +267,8 @@ def rollback(
     current = active_version(session, config_type, config_key)
     if current is None:
         raise InvalidAdminOperation("当前没有生效版本，无法回滚")
+    # 分支内分别来自「显式指定版本」与「查上一版本」，后者可能为空
+    target: AdminConfigVersion | None
     if target_version:
         target = _get_version(session, config_type, config_key, target_version)
         if target.id == current.id:

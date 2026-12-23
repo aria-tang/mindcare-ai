@@ -1,0 +1,39 @@
+# 构建上下文排除清单：只保留运行镜像必需的文件，避免把本地环境、密钥与模型权重带进镜像。
+
+# 版本控制与编辑器
+.git/
+.gitignore
+.idea/
+.vscode/
+AGENTS.md
+
+# Python 本地环境与缓存
+.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.uv-cache/
+
+# 测试（生产镜像不含测试代码）
+tests/
+
+# 本地模型权重（BGE-M3 等 GB 级文件，改由 volume 挂载）
+models/
+
+# 环境变量与密钥：真实配置只能通过 env_file / Secret 注入
+.env
+.env.*
+.env.production
+
+# 前端依赖与构建产物（web 由 nginx 容器直接挂载宿主 apps/web/dist）
+apps/web/node_modules/
+apps/web/dist/
+
+# 开发期基础设施与文档
+docs/
+infrastructure/scripts/
+data/runtime/

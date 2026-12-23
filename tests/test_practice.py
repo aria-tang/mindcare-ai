@@ -398,7 +398,10 @@ def test_requires_published_tool_and_approved_version(
     assert not_published.status_code == 422, not_published.text
     assert _error_code(not_published) == "practice_tool_unavailable"
 
-    tool_id, version_id = env.publish_tool("thought_record", name="想法记录练习")
+    # 使用带随机后缀的编码，避免与开发库中真实内容包的 thought_record 冲突
+    tool_id, version_id = env.publish_tool(
+        f"thought_record_{new_uuid().replace('-', '')[:6]}", name="想法记录练习"
+    )
     # 已发布工具上新增一个未审核版本，指定该版本创建应被拒绝。
     pending_version_id = env._create_version(tool_id, "2.0.0")
     unapproved = client.post(

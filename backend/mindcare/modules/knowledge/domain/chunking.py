@@ -115,7 +115,7 @@ def chunk_pages(
     drafts: list[ChunkDraft] = []
     buffer: list[str] = []
     buffer_pages: list[int] = []
-    buffer_sections: list[str] = []
+    buffer_sections: list[str | None] = []
     length = 0
 
     def flush() -> None:

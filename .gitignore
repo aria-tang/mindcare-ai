@@ -6,6 +6,9 @@ __pycache__/
 .pytest_cache/
 .env
 !.env.example
+# 生产环境变量（真实密钥由 Secret 注入，禁止入库）
+.env.production
+.env.*.local
 *.egg-info/
 .idea/
 .vscode/
@@ -14,3 +17,5 @@ data/runtime/
 models/
 # uv 缓存（本地构建产物）
 .uv-cache/
+# 备份演练产物（含完整数据快照，严禁入库）
+backups/

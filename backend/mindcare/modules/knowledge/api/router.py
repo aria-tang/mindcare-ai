@@ -400,7 +400,7 @@ def create_version(
     session: Session = Depends(db_session),
 ) -> JobOut:
     try:
-        _, _, job = ingestion.create_version(
+        _document, _version, job = ingestion.create_version(
             session,
             document_public_id=public_id,
             file_public_id=payload.file_id,

@@ -423,6 +423,59 @@ uv run celery -A apps.worker.main:celery_app beat -l info
   （`lifecycle_status=deleted` + 清理残留对象 + `file_access_logs(action=expire)`），
   并物理删除 `expires_at` 已过的幂等键；清理幂等，单次失败由下一调度周期补齐。
 
+## 运维：探针与指标（Phase 7 / ADR-0016）
+
+| 端点 | 语义 | 说明 |
+|---|---|---|
+| `GET /health` | 存活探针 | 纯静态返回 `{"status":"ok"}`，**不查依赖**，供容器 liveness 使用 |
+| `GET /readyz` | 就绪探针 | 检查 MySQL / Redis / MinIO / Milvus；MySQL 或 Redis 不可用时返回 **503**，MinIO/Milvus 不可用只降级 RAG、不影响就绪 |
+| `GET /metrics` | Prometheus 指标 | 请求量 `mindcare_api_requests_total`、耗时直方图 `mindcare_api_request_duration_ms`、依赖状态 `mindcare_dependency_up`、`mindcare_build_info` |
+
+```powershell
+curl.exe -s http://127.0.0.1:8000/readyz
+curl.exe -s http://127.0.0.1:8000/metrics
+```
+
+- 指标为**进程内内存聚合**（零新依赖），进程重启清零；多副本由监控侧聚合。
+- 标签优先取路由模板并做 500 条序列上限保护，避免路径参数造成基数爆炸。
+- 日志：`APP_LOG_JSON=true` 输出 JSON（含 `request_id`），`core/logging.py` 会脱敏
+  `password/secret/token/authorization/cookie/content_text/message_text/prompt`。
+- `/readyz` 对 MinIO/Milvus 只做 TCP 探测，不能证明凭证正确；凭证级巡检用
+  `uv run python infrastructure/scripts/check_infra.py`。
+- 未接入 OpenTelemetry 与告警通道（`OTEL_EXPORTER_OTLP_ENDPOINT` 仅声明未使用）。
+
+## 质量门禁与评测脚本（Phase 7）
+
+```powershell
+# 静态检查（禁止 ruff format，仓库不自动改格式）
+uv run ruff check backend apps tests
+uv run mypy            # 零错误门禁
+
+# 检索评测：离线回归护栏（无外部依赖）
+uv run pytest tests/test_retrieval_eval_content.py -q
+
+# 检索评测：真实 BGE-M3 + Milvus 基线（Recall@1/3/5、MRR、nDCG@5）
+uv run python infrastructure/scripts/evaluate_retrieval.py --show-misses
+
+# 性能基线：Embedding 吞吐 / RAG 延迟 / 对话 P50-P95 / 并发事件流 / 队列积压
+uv run python infrastructure/scripts/bench_perf.py all
+uv run python infrastructure/scripts/bench_perf.py conversation --turns 5 --stub
+
+# 数据安全：备份恢复演练（哨兵表闭环校验）
+uv run python infrastructure/scripts/backup_restore.py drill
+```
+
+- 检索评测标注在 `tests/data/rag_retrieval_eval_v1.json`（30 条查询，语料运行时取自内容包）；
+- 性能脚本只记录基线、不设硬性 SLA；`--stub` 提供可复现的编排开销基线；
+- 备份脚本通过 `docker exec` 调用容器内 `mysqldump`，默认容器名 `mindcare-mysql`
+  （用 `MYSQL_CONTAINER` 覆盖），产物落在 `backups/`（已在 `.gitignore` 忽略）。
+
+## 部署（生产）
+
+见 [docs/deployment.md](docs/deployment.md)：镜像构建、`.env.production` 必填项、
+`docker-compose.prod.yml` 启动顺序、探针与指标抓取、备份恢复、滚动升级与回滚、未验证项清单。
+CI 流水线见 `.github/workflows/ci.yml`（lint / typecheck / test + migration check）。
+
 ## 目录结构
 
 - `backend/mindcare/` — 可导入的业务包（core / modules / ai / infrastructure）
@@ -472,6 +525,7 @@ uv run celery -A apps.worker.main:celery_app beat -l info
 | ADR-030 | LangGraph 主图 + Redis Checkpointer：依赖锁定、`thread_id` 落库、并行检索、开发期内存降级、HITL 未落地 | 已接受（开发期） |
 | ADR-0014（Phase 1） | 默认 Provider 切为 DeepSeek（OpenAI-compatible），凭证缺失显式失败，多轮历史按条数/字数注入 | 已接受 |
 | ADR-0015（Phase 2） | 本地 BGE-M3 dense（1024 维）替换 local-hash-v1，Milvus 集合版本化，维度不符显式降级 | 已接受 |
+| ADR-0016（Phase 7） | 探针分层（/health 存活、/readyz 就绪）、零依赖进程内指标、30 条检索评测集、mypy 零错误入 CI、备份恢复演练与性能基线脚本 | 已接受（开发期） |
 
 详见 `docs/adr/0001-dev-infra-baseline.md`、`docs/adr/0002-public-id-and-step5-alignment.md`、
 `docs/adr/0003-step6-conversation-sse.md`、`docs/adr/0004-worker-async-and-sequences.md`、
@@ -482,4 +536,5 @@ uv run celery -A apps.worker.main:celery_app beat -l info
 `docs/adr/0012-admin-console-governance.md`、
 `docs/adr/0013-langgraph-agent-runtime.md` 与
 `docs/adr/0014-real-llm-provider.md` 与
-`docs/adr/0015-local-bge-m3-embeddings.md`。
+`docs/adr/0015-local-bge-m3-embeddings.md` 与
+`docs/adr/0016-observability-and-delivery-baseline.md`。
