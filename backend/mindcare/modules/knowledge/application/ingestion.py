@@ -18,7 +18,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -46,11 +46,13 @@ from mindcare.modules.knowledge.domain.enums import (
     IngestionJobStatus,
     IngestionStage,
     KnowledgeBaseStatus,
+    KnowledgeReviewStatus,
 )
 from mindcare.modules.knowledge.infrastructure.models import (
     KnowledgeBase,
     KnowledgeChunk,
     KnowledgeDocument,
+    KnowledgeDocumentReview,
     KnowledgeDocumentVersion,
     KnowledgeIngestionJob,
 )
@@ -82,6 +84,14 @@ class IngestionOutcome:
 
 def utcnow() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _clip(value: str | None, limit: int) -> str | None:
+    """来源元数据写库前统一裁剪，避免超长写入被数据库静默截断。"""
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned[:limit] if cleaned else None
 
 
 # ---------------------------------------------------------------- 知识域
@@ -238,6 +248,10 @@ def _new_version(
     document.current_version = version_number
     document.status = DocumentStatus.INGESTING
     document.error_code = None
+    # 内容变更后原审核结论失效：必须重新审核，避免旧结论覆盖新内容（阶段 6）
+    document.review_status = KnowledgeReviewStatus.PENDING
+    document.reviewed_by_admin_id = None
+    document.reviewed_at = None
     session.flush()
     job = KnowledgeIngestionJob(
         document_id=document.id,
@@ -259,6 +273,13 @@ def create_document(
     knowledge_base_public_id: str,
     file_public_id: str,
     title: str | None = None,
+    source_title: str | None = None,
+    source_publisher: str | None = None,
+    source_url: str | None = None,
+    source_published_on: date | None = None,
+    applicable_scope: str | None = None,
+    copyright_note: str | None = None,
+    tags: list[str] | None = None,
 ) -> tuple[KnowledgeDocument, KnowledgeDocumentVersion, KnowledgeIngestionJob]:
     """登记文档与首个版本；实际解析/索引由摄取 Worker 完成。"""
     base = get_base(session, knowledge_base_public_id)
@@ -274,6 +295,14 @@ def create_document(
         source_file_id=file.id,
         status=DocumentStatus.INGESTING,
         chunk_count=0,
+        tags=tags,
+        source_title=_clip(source_title, 300),
+        source_publisher=_clip(source_publisher, 200),
+        source_url=_clip(source_url, 500),
+        source_published_on=source_published_on,
+        applicable_scope=_clip(applicable_scope, 300),
+        copyright_note=_clip(copyright_note, 300),
+        review_status=KnowledgeReviewStatus.DRAFT,
     )
     session.add(document)
     session.flush()
@@ -728,3 +757,99 @@ def count_documents(session: Session, *, status: DocumentStatus = DocumentStatus
         )
         or 0
     )
+
+
+# ---------------------------------------------------------------- 内容审核
+
+
+def review_document(
+    session: Session,
+    admin: AdminUser,
+    *,
+    document_public_id: str,
+    approved: bool,
+    comment: str | None = None,
+) -> KnowledgeDocument:
+    """Safety/专业内容审核：只有已发布版本的文档才能审核。
+
+    通过后 `review_status=approved` 才会进入检索可见范围；
+    审核记录追加写入 `knowledge_document_reviews`，不覆盖历史。
+    """
+    document = get_document(session, document_public_id)
+    if document.status == DocumentStatus.DELETED:
+        raise KnowledgeInvalidState("已删除的文档不能审核")
+    if document.published_version is None:
+        raise KnowledgeInvalidState("文档尚未发布成功，无法审核")
+    if document.status != DocumentStatus.ACTIVE:
+        raise KnowledgeInvalidState("只有已发布（active）状态的文档可以审核")
+
+    decision = (
+        KnowledgeReviewStatus.APPROVED if approved else KnowledgeReviewStatus.REJECTED
+    )
+    document.review_status = decision
+    document.reviewed_by_admin_id = admin.id
+    document.reviewed_at = utcnow()
+    session.add(
+        KnowledgeDocumentReview(
+            document_id=document.id,
+            document_version=document.published_version,
+            reviewer_id=admin.id,
+            decision=decision,
+            comment=_clip(comment, 500),
+            reviewed_at=document.reviewed_at,
+        )
+    )
+    session.flush()
+    log.info(
+        "knowledge.document.reviewed",
+        document=document.public_id,
+        decision=decision.value,
+        version=document.published_version,
+        reviewer_id=admin.id,
+    )
+    return document
+
+
+def list_document_reviews(
+    session: Session, document: KnowledgeDocument, *, limit: int = 20
+) -> list[KnowledgeDocumentReview]:
+    return list(
+        session.scalars(
+            select(KnowledgeDocumentReview)
+            .where(KnowledgeDocumentReview.document_id == document.id)
+            .order_by(KnowledgeDocumentReview.id.desc())
+            .limit(max(1, min(limit, 100)))
+        ).all()
+    )
+
+
+def update_source_metadata(
+    session: Session,
+    *,
+    document_public_id: str,
+    source_title: str | None = None,
+    source_publisher: str | None = None,
+    source_url: str | None = None,
+    source_published_on: date | None = None,
+    applicable_scope: str | None = None,
+    copyright_note: str | None = None,
+    tags: list[str] | None = None,
+) -> KnowledgeDocument:
+    """补充来源/适用范围/版权等元数据；不改内容，因此不触发重新审核。"""
+    document = get_document(session, document_public_id)
+    if source_title is not None:
+        document.source_title = _clip(source_title, 300)
+    if source_publisher is not None:
+        document.source_publisher = _clip(source_publisher, 200)
+    if source_url is not None:
+        document.source_url = _clip(source_url, 500)
+    if source_published_on is not None:
+        document.source_published_on = source_published_on
+    if applicable_scope is not None:
+        document.applicable_scope = _clip(applicable_scope, 300)
+    if copyright_note is not None:
+        document.copyright_note = _clip(copyright_note, 300)
+    if tags is not None:
+        document.tags = list(tags)
+    session.flush()
+    return document

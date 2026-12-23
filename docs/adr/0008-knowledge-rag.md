@@ -59,6 +59,20 @@
   离线评估在 `tests/test_rag_eval.py` 执行，在线评估可用
   `application/evaluation.evaluate_live` 并落 `retrieval_evaluations`。
 
+## 阶段 6 补充：内容审核与可见性门禁
+
+- **决策**：知识文档的检索可见性由两个条件共同决定——`status=active`（已发布）
+  且 `review_status=approved`（审核通过）。`knowledge_documents` 新增
+  `review_status/reviewed_by_admin_id/reviewed_at` 与来源元数据
+  （`source_title/source_publisher/source_url/source_published_on/applicable_scope/copyright_note`）；
+  审核动作追加写入 `knowledge_document_reviews`，不覆盖历史结论。
+- **内容变更即失效**：发布新版本时 `review_status` 自动回到 `pending`，
+  避免旧审核结论覆盖新内容；下架（`archive`）立即退出检索范围。
+- **落地方式**：内容以 `backend/mindcare/content/packs` 为单一数据源，
+  由 `python -m mindcare.content` 幂等导入（MinIO 原文 → 摄取 → 审核通过 → 索引同步）。
+- **影响**：检索门禁从「发布即可见」变为「发布 + 审核」；存量文档默认 `draft`
+  不会自动上线，需按流程重新审核。
+
 ## 影响与限制
 
 - 哈希词袋 embedding 不具备真正语义泛化：同义改写（"睡不着" vs "入睡困难"）召回有限，

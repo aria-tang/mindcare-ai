@@ -323,7 +323,16 @@ def _sync(session, aggregate_ids: list[str], *, limit: int = 10):
     return index_sync.SyncReport()
 
 
-def _ingest(env: KnowledgeEnv, session, file: FileObject, *, title: str, document=None):
+def _ingest(
+    env: KnowledgeEnv,
+    session,
+    file: FileObject,
+    *,
+    title: str,
+    document=None,
+    approve: bool = True,
+):
+    """登记并摄取文档；默认走完内容审核，使文档进入检索可见范围。"""
     admin = session.get(AdminUser, env.admin_id)
     if document is None:
         document, version, job = ingestion.create_document(
@@ -342,6 +351,15 @@ def _ingest(env: KnowledgeEnv, session, file: FileObject, *, title: str, documen
     session.commit()
     outcome = ingestion.run_ingestion_job(session, job.public_id)
     assert outcome.status.value == "succeeded", outcome
+    if approve:
+        ingestion.review_document(
+            session,
+            admin,
+            document_public_id=document.public_id,
+            approved=True,
+            comment="测试：内容审核通过",
+        )
+        session.commit()
     session.refresh(version)
     session.refresh(document)
     return document, version

@@ -1,0 +1,78 @@
+{
+  "version": "1.0.0",
+  "document_note": "MindCare 知识内容包（阶段 6）。来源发布日期按年份记录（取该年 1 月 1 日），具体日期以来源机构原文为准；所有文章均为本平台原创改写，未转载原文。",
+  "topics": [
+    {
+      "code": "stress_management",
+      "name": "压力管理",
+      "description": "压力如何作用于身体、想法与行为；在高压情境下先降唤醒，再把问题拆成可执行的动作。",
+      "articles": [
+        {
+          "slug": "stress-response-channels",
+          "title": "压力反应的三个通道",
+          "tags": ["压力管理", "基础科普"],
+          "source_title": "Stress (questions and answers)",
+          "source_publisher": "World Health Organization",
+          "source_url": "https://www.who.int/news-room/questions-and-answers/item/stress",
+          "source_published_on": "2023-01-01",
+          "applicable_scope": "面向一般成年人的压力科普，不用于评估临床焦虑或抑郁程度",
+          "copyright_note": "MindCare 内容团队依据公开资料原创改写，未转载原文；观点归属原发布机构",
+          "review_note": "已核对与来源问答观点一致，未给出医疗处置建议",
+          "body": "## 压力不是单一体验\n\n压力反应会同时出现在三个通道上：身体（心率、呼吸、肌肉张力）、想法（担心、灾难化、注意力变窄）、行为（拖延、暴食、回避社交、加班到深夜）。三个通道互相加强，所以只处理其中一个通常不够。\n\n## 短期有用，长期有代价\n\n急性压力在短期内提高警觉和反应速度，是适应性的。问题在于压力长期不回落：睡眠变浅、免疫力下降、易怒、注意力涣散，这些都不是「意志力不够」，而是持续高唤醒的结果。\n\n## 三个通道各一个动作\n\n- 身体：延长呼气（吸 4 秒、呼 6 秒），做 10 轮，先把唤醒度降下来。\n- 想法：把「我必须今天全部做完」改写成「今天只需要完成第一段」。\n- 行为：先做一个 10 分钟内能结束的小动作，用完成感打断拖延。\n\n## 边界说明\n\n本篇为压力科普内容，不替代心理咨询或医学诊断。若压力已持续影响睡眠与功能超过两周，建议寻求专业帮助。"
+        },
+        {
+          "slug": "stress-lower-arousal-first",
+          "title": "被激活时，先降唤醒再讲道理",
+          "tags": ["压力管理", "情绪调节"],
+          "source_title": "How to deal with stress",
+          "source_publisher": "NHS",
+          "source_url": "https://www.nhs.uk/mental-health/feelings-symptoms-behaviours/feelings-and-symptoms/stress/",
+          "source_published_on": "2022-01-01",
+          "applicable_scope": "面向一般成年人的压力应对方法；急性身心不适需先排除医学原因",
+          "copyright_note": "MindCare 内容团队依据公开资料原创改写，未转载原文；观点归属原发布机构",
+          "review_note": "已核对呼吸与运动建议的强度与安全提示，未涉及药物内容",
+          "body": "## 高唤醒时，大脑不擅长讲道理\n\n处在强烈压力或情绪中时，负责计划与抑制的脑区功能会被暂时压制，这时候「想清楚一点」「别紧张」通常没有效果。更有效的顺序是：先把身体唤醒度降到可控范围，再处理问题。\n\n## 三个可立即使用的降唤醒方法\n\n1. 延长呼气：吸 4 秒、呼 6 秒，重复 10 轮，重点在呼气更长。\n2. 双侧接触：双手分别按住桌面或大腿，感受两侧同时接触，帮助注意力回到当下。\n3. 温度与走动：用凉水洗手或快走 5 分钟，通过身体变化打断反刍。\n\n## 使用提示\n\n- 目标不是「马上平静」，而是把强度从 9 分降到 6 分，够用即可。\n- 呼吸练习若引起头晕，恢复自然呼吸，缩短屏息，不必勉强。\n- 有呼吸系统或心血管疾病的人，开始新练习前先咨询医生。\n\n## 边界说明\n\n本篇为科普内容，不替代医疗建议。若出现胸痛、晕厥、持续心悸，请及时就医。"
+        },
+        {
+          "slug": "stress-unpacking",
+          "title": "把一团压力拆成可控与不可控",
+          "tags": ["压力管理", "问题解决"],
+          "source_title": "Stress",
+          "source_publisher": "American Psychological Association",
+          "source_url": "https://www.apa.org/topics/stress",
+          "source_published_on": "2023-01-01",
+          "applicable_scope": "面向一般成年人的压力拆解方法，适用于工作、学业与生活事件",
+          "copyright_note": "MindCare 内容团队依据公开资料原创改写，未转载原文；观点归属原发布机构",
+          "review_note": "已核对拆解方法描述，未夸大控制感的作用",
+          "body": "## 压力往往以「一整团」出现\n\n「最近压力好大」是一团混合物，里面常常同时包含时间不够、人际冲突、对结果的担心和身体疲惫。混合物无法直接处理，拆开之后才可能出现动作。\n\n## 四列拆解法\n\n1. 写下让你紧张的具体事件，一件一行，不合并。\n2. 每行标注：可控 / 部分可控 / 不可控。\n3. 对「可控」的写下一步动作（10 分钟内能开始的）。\n4. 对「不可控」的写下可以接受的应对方式，例如提前准备、寻求支持、允许结果有波动。\n\n## 常见卡点\n\n- 把不可控的事写成可控，结果反复行动却没有效果，挫败感更强。\n- 把可控的事写成不可控，直接放弃尝试。\n- 只写事件不写动作，拆完仍然没有变化。\n\n## 边界说明\n\n本篇为压力管理科普，不替代专业咨询或治疗。若拆解后仍长期无力行动，建议与专业人士讨论。"
+        },
+        {
+          "slug": "stress-recovery",
+          "title": "恢复不是躺平：三种有效恢复",
+          "tags": ["压力管理", "恢复"],
+          "source_title": "Caring for your mental health",
+          "source_publisher": "National Institute of Mental Health (NIMH)",
+          "source_url": "https://www.nimh.nih.gov/health/topics/caring-for-your-mental-health",
+          "source_published_on": "2022-01-01",
+          "applicable_scope": "面向一般成年人的日常恢复建议，不适用于急性疾病或危机状态",
+          "copyright_note": "MindCare 内容团队依据公开资料原创改写，未转载原文；观点归属原发布机构",
+          "review_note": "已核对自我照护建议范围，未包含补充剂或药物推荐",
+          "body": "## 刷手机不算恢复\n\n压力后的恢复需要让被消耗的系统真正回落。被动刷屏常带来「注意力被占满但身体仍紧绷」的状态，主观上很累，恢复效果有限。\n\n## 三种更有效的恢复\n\n1. 生理恢复：规律睡眠、白天接触自然光、饭后散步。这三项对唤醒度回落的影响最稳定。\n2. 注意力恢复：做一件不需要产出的活动，例如整理植物、手写、简单家务，让注意力从任务目标上松出来。\n3. 社会恢复：和让你不必表演的人待一会儿，哪怕只是并肩散步 20 分钟。\n\n## 执行时的两个提醒\n\n- 恢复要放在日程里，而不是「有空再说」。\n- 恢复时间不必很长，10–20 分钟的固定小块比一次性长假更容易维持。\n\n## 边界说明\n\n本篇为科普内容，不替代医疗或心理治疗建议。若休息后仍持续疲惫，建议就医排除躯体原因。"
+        },
+        {
+          "slug": "stress-work-boundary",
+          "title": "下班后的心理边界",
+          "tags": ["压力管理", "边界"],
+          "source_title": "Mental health at work",
+          "source_publisher": "World Health Organization",
+          "source_url": "https://www.who.int/news-room/fact-sheets/detail/mental-health-at-work",
+          "source_published_on": "2024-01-01",
+          "applicable_scope": "面向在职成年人的工作压力科普，不针对具体劳动争议或法律问题",
+          "copyright_note": "MindCare 内容团队依据公开资料原创改写，未转载原文；观点归属原发布机构",
+          "review_note": "已核对工作心理健康要点，未涉及具体组织制度评价",
+          "body": "## 边界是切换，不是隔离\n\n心理边界指的是「从工作角色切换到生活角色」的能力。很多人的问题不是工作时间太长，而是下班后大脑仍在后台运行工作线程。\n\n## 三个切换动作\n\n1. 固定收尾：每天用 5 分钟写下未完成事项与下一步，让大脑知道已被记录。\n2. 物理过渡：通勤路上换一种输入（音乐、播客、步行），给切换留出时间差。\n3. 角色提示：换衣服、洗手、关电脑等固定动作，可以成为「现在进入生活」的信号。\n\n## 需要提前约定的部分\n\n如果工作消息持续侵入休息时间，可以和相关方明确响应时段与例外情形。边界不是单方面宣布，而是可预期的规则。\n\n## 边界说明\n\n本篇为科普内容，不替代职业健康评估或心理咨询。若工作压力已造成持续失眠或明显功能下降，建议寻求专业支持。"
+        }
+      ]
+    }
+  ]
+}

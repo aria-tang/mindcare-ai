@@ -1,0 +1,78 @@
+{
+  "version": "1.0.0",
+  "document_note": "MindCare 知识内容包（阶段 6）。来源发布日期按年份记录（取该年 1 月 1 日），具体日期以来源机构原文为准；所有文章均为本平台原创改写，未转载原文。",
+  "topics": [
+    {
+      "code": "relationships",
+      "name": "人际关系",
+      "description": "边界、表达、冲突修复与求助：把关系中的模糊不适转化为可沟通、可执行的动作。",
+      "articles": [
+        {
+          "slug": "rel-boundaries-levels",
+          "title": "边界不是拒绝：四个层次",
+          "tags": ["人际关系", "边界"],
+          "source_title": "Relationships",
+          "source_publisher": "American Psychological Association",
+          "source_url": "https://www.apa.org/topics/relationships",
+          "source_published_on": "2023-01-01",
+          "applicable_scope": "面向一般成年人的人际沟通科普，不适用于暴力或人身安全受威胁的情境",
+          "copyright_note": "MindCare 内容团队依据公开资料原创改写，未转载原文；观点归属原发布机构",
+          "review_note": "已核对边界描述，补充了人身安全优先的提示",
+          "body": "## 边界是说明，不是对抗\n\n边界的作用是让对方知道「怎样合作更顺利」，而不是宣布惩罚。边界说得越具体，越不容易被理解为攻击。\n\n## 四个层次\n\n1. 时间边界：什么时段可以联系，多久回复。\n2. 情绪边界：我可以听你倾诉，但不承担替你解决问题的责任。\n3. 身体与空间边界：身体接触、私人空间、物品使用。\n4. 信息边界：哪些内容我不分享，也不追问。\n\n## 表达边界的句式\n\n「当___发生时，我感到___；我希望___；如果做不到，我会___。」前三段说明与协商，最后一段是自我保护的后果，只说你能做到的部分。\n\n## 需要知道的\n\n- 边界会引发短期不适，这通常不代表做错了。\n- 如果对方持续无视边界，甚至出现威胁或暴力，优先考虑安全与外部支持，不要独自处理。\n\n## 边界说明\n\n本篇为科普内容，不替代心理咨询或法律建议。"
+        },
+        {
+          "slug": "rel-i-statements",
+          "title": "把指责换成表达",
+          "tags": ["人际关系", "沟通"],
+          "source_title": "Emotional Wellness Toolkit",
+          "source_publisher": "National Institute of Mental Health (NIMH)",
+          "source_url": "https://www.nimh.nih.gov/health/publications/emotional-wellness-toolkit",
+          "source_published_on": "2021-01-01",
+          "applicable_scope": "面向一般成年人的日常沟通方法，不用于处理危机或暴力冲突",
+          "copyright_note": "MindCare 内容团队依据公开资料原创改写，未转载原文；观点归属原发布机构",
+          "review_note": "已核对沟通句式示例，未涉及具体治疗技术命名",
+          "body": "## 为什么「你总是」很难被听进去\n\n以「你」开头的句子很容易被大脑处理成人格评判，对方会先进入防御，而不是理解你的需要。把主语换成「我」，并不是示弱，而是让对方知道你的具体体验。\n\n## 四段式表达\n\n1. 事实：只描述可观察的行为，「这周有三次会议你迟到了 10 分钟」。\n2. 感受：用情绪词，「我有些着急」。\n3. 需要：「因为后续安排都要顺延」。\n4. 请求：具体、可执行、可协商，「下次预计迟到能否提前发一条消息」。\n\n## 三个常见坑\n\n- 把评价夹在事实里：「你故意拖到最后一刻」。\n- 请求过于抽象：「希望你更负责一点」。\n- 一次抛出多个议题，导致对方只回应最容易反驳的那个。\n\n## 边界说明\n\n本篇为科普内容，不替代伴侣咨询或家庭治疗。"
+        },
+        {
+          "slug": "rel-conflict-repair",
+          "title": "冲突后的修复更重要",
+          "tags": ["人际关系", "冲突"],
+          "source_title": "Anger",
+          "source_publisher": "American Psychological Association",
+          "source_url": "https://www.apa.org/topics/anger",
+          "source_published_on": "2023-01-01",
+          "applicable_scope": "面向一般成年人的冲突处理科普，不适用于家庭暴力或人身安全问题",
+          "copyright_note": "MindCare 内容团队依据公开资料原创改写，未转载原文；观点归属原发布机构",
+          "review_note": "已核对愤怒管理要点，明确安全优先",
+          "body": "## 冲突不可避免\n\n任何长期关系都会有冲突。决定关系质量的往往不是「有没有吵」，而是冲突后能否修复：能不能重新连接、能不能把话说回具体问题。\n\n## 修复的四个动作\n\n1. 先降温：情绪强度 8 分以上时暂停讨论，约定具体恢复时间，而不是无限期中断。\n2. 承认影响：先说「我刚才那句话让你难受了」，而不是先解释动机。\n3. 回到具体：只谈这次事件的可观察行为与影响。\n4. 提出下一步：一个双方都能做到的小改变。\n\n## 需要避免的\n\n- 冷处理代替修复：沉默会让对方只能自行填补解释。\n- 翻旧账：一次只处理一个议题。\n- 用「我就是这样」结束对话。\n\n## 边界说明\n\n本篇为科普内容，不替代伴侣或家庭治疗。若冲突中出现威胁、恐吓或肢体暴力，请优先保障安全并寻求外部支持。"
+        },
+        {
+          "slug": "rel-asking-for-support",
+          "title": "如何向他人求助",
+          "tags": ["人际关系", "求助"],
+          "source_title": "Caring for your mental health",
+          "source_publisher": "National Institute of Mental Health (NIMH)",
+          "source_url": "https://www.nimh.nih.gov/health/topics/caring-for-your-mental-health",
+          "source_published_on": "2022-01-01",
+          "applicable_scope": "面向一般成年人的求助沟通科普，不替代专业危机干预",
+          "copyright_note": "MindCare 内容团队依据公开资料原创改写，未转载原文；观点归属原发布机构",
+          "review_note": "已核对求助与支持描述，补充危机情形指引",
+          "body": "## 求助卡住的常见原因\n\n「怕麻烦别人」「说了也没用」「不想显得脆弱」是最常见的三种顾虑。结果是需要被延迟表达，支持系统也越来越远。求助是一项可以练习的具体技能，而不是性格测试。\n\n## 让求助更容易被回应的四要素\n\n1. 说明需要类型：是希望被听见，还是希望一起想办法。\n2. 给出具体范围：「能不能陪我聊 20 分钟」，而不是「你最近有空吗」。\n3. 说明时限：「这周内」比「以后」更容易落实。\n4. 允许对方拒绝：对方说不，通常与你的价值无关。\n\n## 支持者的常见误区\n\n如果对方急着给建议，可以直接说明：「我现在更需要你先听我说完。」这能减少双方的挫败。反过来，当你成为支持者时，先问一句「你想让我听，还是一起想办法」，往往比直接给方案更有用。\n\n## 边界说明\n\n本篇为科普内容，不替代心理咨询或危机干预。若你或身边的人出现自伤、轻生念头，请立即联系当地急救或危机干预热线，并尽量让身边有人陪伴。"
+        },
+        {
+          "slug": "rel-draining-relationships",
+          "title": "识别消耗性关系",
+          "tags": ["人际关系", "自我保护"],
+          "source_title": "Depression (fact sheet)",
+          "source_publisher": "World Health Organization",
+          "source_url": "https://www.who.int/news-room/fact-sheets/detail/depression",
+          "source_published_on": "2023-01-01",
+          "applicable_scope": "面向一般成年人的人际关系科普，不用于给他人贴标签或诊断",
+          "copyright_note": "MindCare 内容团队依据公开资料原创改写，未转载原文；观点归属原发布机构",
+          "review_note": "已核对关系与心理健康关联描述，避免污名化表述",
+          "body": "## 用体验判断，而不是用标签\n\n判断一段关系是否消耗，不需要给对方定性。更可靠的方式是观察自己在关系中的稳定体验：见面后是恢复还是更累，表达真实想法是否安全，付出是否长期单向。\n\n## 四个观察指标\n\n1. 情绪账本：相处后的一小时里，你的状态整体上升还是下降。\n2. 表达成本：说真话需要付出多大代价，是否总要预先排练。\n3. 责任边界：对方的问题是否长期由你承担后果。\n4. 修正能力：出现误解后，对方是否愿意调整。\n\n## 可以做的调整\n\n- 缩短单次相处时长，增加间隔，观察状态变化。\n- 明确一到两条不可让渡的边界，并持续执行。\n- 扩大支持来源，避免把全部情感需求放在同一段关系里。\n\n## 边界说明\n\n本篇为科普内容，不替代心理咨询。若关系中存在控制、威胁或暴力，请优先保障安全并寻求专业与法律支持。"
+        }
+      ]
+    }
+  ]
+}

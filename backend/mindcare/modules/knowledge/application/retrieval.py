@@ -27,8 +27,9 @@ from mindcare.ai.embeddings import RERANK_MODEL, current_embedding_model, embed_
 from mindcare.core.config import get_settings
 from mindcare.core.logging import get_logger
 from mindcare.modules.knowledge.domain.enums import (
+    RETRIEVABLE_DOCUMENT_STATUSES,
+    RETRIEVABLE_REVIEW_STATUSES,
     ChunkIndexStatus,
-    DocumentStatus,
     DocumentVersionStatus,
     KnowledgeBaseStatus,
     RetrievalQuality,
@@ -145,7 +146,8 @@ def _scope(
         .join(KnowledgeBase, KnowledgeBase.id == KnowledgeDocument.knowledge_base_id)
         .where(
             KnowledgeBase.status == KnowledgeBaseStatus.ACTIVE,
-            KnowledgeDocument.status == DocumentStatus.ACTIVE,
+            KnowledgeDocument.status.in_(RETRIEVABLE_DOCUMENT_STATUSES),
+            KnowledgeDocument.review_status.in_(RETRIEVABLE_REVIEW_STATUSES),
             KnowledgeDocumentVersion.status == DocumentVersionStatus.PUBLISHED,
             KnowledgeDocumentVersion.version == KnowledgeDocument.published_version,
         )
@@ -159,6 +161,17 @@ def _scope(
         bases[base.public_id] = base
         versions[version.public_id] = (version, document, base)
     return list(bases.values()), versions
+
+
+def retrievable_version_public_ids(
+    session: Session, knowledge_base_public_ids: list[str] | None = None
+) -> set[str]:
+    """当前可被检索的版本文档集合（已发布 + 审核通过）。
+
+    供检索门禁测试与运维排查使用：未审核/已下架/已删除的文档不会出现在结果中。
+    """
+    _, versions = _scope(session, knowledge_base_public_ids)
+    return set(versions)
 
 
 def _milvus_expression(

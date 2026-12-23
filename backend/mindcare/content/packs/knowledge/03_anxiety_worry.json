@@ -1,0 +1,78 @@
+{
+  "version": "1.0.0",
+  "document_note": "MindCare 知识内容包（阶段 6）。来源发布日期按年份记录（取该年 1 月 1 日），具体日期以来源机构原文为准；所有文章均为本平台原创改写，未转载原文。",
+  "topics": [
+    {
+      "code": "anxiety_worry",
+      "name": "焦虑与担忧",
+      "description": "区分正常焦虑与需要求助的焦虑，识别担忧与回避的维持机制，并掌握发作时的即时调节方法。",
+      "articles": [
+        {
+          "slug": "anxiety-normal-vs-problem",
+          "title": "正常焦虑，还是需要求助的焦虑",
+          "tags": ["焦虑", "识别"],
+          "source_title": "Anxiety Disorders",
+          "source_publisher": "National Institute of Mental Health (NIMH)",
+          "source_url": "https://www.nimh.nih.gov/health/topics/anxiety-disorders",
+          "source_published_on": "2023-01-01",
+          "applicable_scope": "面向一般成年人的焦虑识别科普，不用于自我诊断",
+          "copyright_note": "MindCare 内容团队依据公开资料原创改写，未转载原文；观点归属原发布机构",
+          "review_note": "已核对识别要点与公开说明一致，未提供诊断标准清单",
+          "body": "## 焦虑本身有价值\n\n焦虑是对潜在威胁的预警系统。适度的焦虑让人提前准备、注意细节，在考试或汇报前尤其明显。所以目标不是消灭焦虑，而是判断它是否已经过度并造成功能损害。\n\n## 四个判断维度\n\n1. 强度：是否明显超出情境本身的要求。\n2. 时长：担心是否长期存在，而不是随事件结束而下降。\n3. 比例：是否从具体事件扩散到多数日常场景。\n4. 功能：是否影响到睡眠、工作、社交或身体状态。\n\n当焦虑在多数日子里出现、持续数月，并已经改变了你的行为选择（例如开始回避原本会做的事），就值得进入专业评估流程。\n\n## 常见误区\n\n- 「能撑住就不算问题」：功能受损不一定表现为无法工作。\n- 「想开了就好了」：焦虑包含生理唤醒成分，单靠说服自己往往不够。\n\n## 边界说明\n\n本篇为科普内容，不替代诊断。是否达到焦虑障碍标准，需要由有资质的专业人员评估。"
+        },
+        {
+          "slug": "anxiety-worry-vs-planning",
+          "title": "担忧和计划的区别",
+          "tags": ["焦虑", "认知"],
+          "source_title": "Generalised anxiety disorder and panic disorder in adults (CG113)",
+          "source_publisher": "National Institute for Health and Care Excellence (NICE)",
+          "source_url": "https://www.nice.org.uk/guidance/cg113",
+          "source_published_on": "2020-01-01",
+          "applicable_scope": "面向一般成年人的认知觉察科普，不替代规范化的心理治疗",
+          "copyright_note": "MindCare 内容团队依据公开指南原创改写，未转载原文；观点归属原发布机构",
+          "review_note": "已核对与指南对担忧的描述一致，未引入治疗承诺",
+          "body": "## 一个简单区分\n\n计划会结束，担忧会循环。计划产出下一步动作，并让你更清楚要做什么；担忧反复出现在同一组画面上，越想越紧，但没有任何可执行的结果。\n\n## 三个自检问题\n\n1. 我现在想到的这件事，有具体的下一步吗？\n2. 这个下一步是我能做的，还是只能等别人或等结果？\n3. 想完之后，我更容易行动，还是更僵住？\n\n如果答案指向「没有下一步」或「越想越僵」，此时继续想下去通常不会带来新信息。\n\n## 可替换的动作\n\n- 设定担忧时段：每天固定 15 分钟专门处理担心的事，其余时间先记下来。\n- 写下最坏、最好、最可能三种结果，各写一句应对。\n- 把担忧改写成可验证的问题，例如「我担心讲错」，改为「我需要准备哪三个要点」。\n\n## 边界说明\n\n本篇为科普内容，不替代心理咨询或治疗。若担忧已泛化到多数日常事件并持续数月，建议寻求专业评估。"
+        },
+        {
+          "slug": "anxiety-avoidance-cycle",
+          "title": "回避为什么让焦虑变大",
+          "tags": ["焦虑", "回避"],
+          "source_title": "Anxiety disorders (fact sheet)",
+          "source_publisher": "World Health Organization",
+          "source_url": "https://www.who.int/news-room/fact-sheets/detail/anxiety-disorders",
+          "source_published_on": "2023-01-01",
+          "applicable_scope": "面向一般成年人的焦虑维持机制科普，不替代分级暴露治疗",
+          "copyright_note": "MindCare 内容团队依据公开资料原创改写，未转载原文；观点归属原发布机构",
+          "review_note": "已核对回避机制描述，明确不建议自行进行高强度暴露练习",
+          "body": "## 短期有效，长期加固\n\n回避的即时回报很明确：不去了、不说了、不试了，焦虑马上下降。问题在于大脑同时学到「这件事确实危险，所以才需要躲」，于是下一次的预警更强，需要回避的范围也更大。\n\n## 焦虑的维持循环\n\n触发 → 灾难化预期 → 回避或安全行为 → 焦虑短暂下降 → 预期被当作事实保留 → 下次更敏感。打断循环的关键不是硬扛，而是逐步获得「预期没有发生」的新经验。\n\n## 更稳妥的做法\n\n- 先用小步骤靠近：把「完全不做」改成「做 20% 的版本」。\n- 记录预期与实际结果的差异，只记录事实，不评价自己。\n- 不在高唤醒状态下做重大决定，先降唤醒再行动。\n\n## 重要提示\n\n分级暴露是有效方法，但需要在专业指导下设计梯度；自行从最难的场景开始，容易造成挫败并加重回避。\n\n## 边界说明\n\n本篇为科普内容，不替代心理治疗。若回避已显著限制生活范围，建议寻求专业帮助。"
+        },
+        {
+          "slug": "anxiety-acute-calming",
+          "title": "焦虑强烈时可以先做什么",
+          "tags": ["焦虑", "身体调节"],
+          "source_title": "Anxiety, fear and panic",
+          "source_publisher": "NHS",
+          "source_url": "https://www.nhs.uk/mental-health/feelings-symptoms-behaviours/feelings-and-symptoms/anxiety-fear-panic/",
+          "source_published_on": "2022-01-01",
+          "applicable_scope": "面向一般成年人的即时自我调节方法；突发躯体症状需先排除医学急症",
+          "copyright_note": "MindCare 内容团队依据公开资料原创改写，未转载原文；观点归属原发布机构",
+          "review_note": "已核对即时应对步骤与安全提示，未涉及药物使用建议",
+          "body": "## 先处理身体，再处理想法\n\n焦虑强烈时，身体已经进入高唤醒状态。此时讲道理往往无效，优先做能直接改变生理状态的动作。\n\n## 三个即时动作\n\n1. 延长呼气：吸 4 秒、呼 6–8 秒，做 8–10 轮；重点是呼气比吸气长。\n2. 接地练习：说出眼前看到的 3 样东西、听到的 2 种声音、身体接触到的 1 个表面。\n3. 降低刺激：离开嘈杂环境，坐下，减少屏幕输入，给自己 5 分钟不做决定。\n\n## 需要知道的常识\n\n- 惊恐发作通常在 10 分钟内达到高峰，多数在 20–30 分钟内缓解，本身不会造成心脏损伤。\n- 咖啡因、睡眠不足和过度换气都会放大焦虑的身体感受。\n- 反复出现「我要失控了」的念头，本身是焦虑的常见表现，不是事实预测。\n\n## 边界说明\n\n本篇为科普内容，不替代医疗评估。若出现胸痛、呼吸困难、晕厥或首次发作的剧烈躯体症状，请及时就医。"
+        },
+        {
+          "slug": "anxiety-seek-help",
+          "title": "什么时候该找专业帮助",
+          "tags": ["焦虑", "求助"],
+          "source_title": "Depression and anxiety: seeking help",
+          "source_publisher": "World Health Organization",
+          "source_url": "https://www.who.int/news-room/fact-sheets/detail/depression",
+          "source_published_on": "2023-01-01",
+          "applicable_scope": "面向一般成年人的求助指引，不替代急诊或危机干预流程",
+          "copyright_note": "MindCare 内容团队依据公开资料原创改写，未转载原文；观点归属原发布机构",
+          "review_note": "已核对求助时机与危机提示，未给出诊断或用药建议",
+          "body": "## 求助不是最后一步\n\n很多人把求助当作「已经没办法了」才做的事，实际上越早介入，调整成本越低。焦虑与抑郁都属于可干预的问题，早期获得帮助通常更容易恢复日常功能。\n\n## 建议尽快求助的信号\n\n- 情绪低落或焦虑持续两周以上，且多数日子都存在。\n- 睡眠、食欲、注意力出现明显变化。\n- 工作、学业或人际功能下降，开始持续回避。\n- 使用酒精、过度进食或其他方式缓解情绪，且频率上升。\n- 出现自伤、轻生念头，或觉得「活着没意义」。\n\n## 紧急情况\n\n如果出现自伤或伤人风险，请立即联系当地急救电话或危机干预热线，并尽量让身边有人陪伴。不要独自等待。\n\n## 求助时可以准备什么\n\n记录困扰出现的时间、频率、对身体与生活的影响，以及你已经尝试过的方法。这些信息能显著提高首次咨询的效率。\n\n## 边界说明\n\n本篇为科普与求助指引，不替代专业诊断与治疗。"
+        }
+      ]
+    }
+  ]
+}

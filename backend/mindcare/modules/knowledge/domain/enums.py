@@ -67,6 +67,18 @@ class ChunkIndexStatus(StrEnum):
     DELETED = "deleted"
 
 
+class KnowledgeReviewStatus(StrEnum):
+    """内容审核状态（阶段 6）：只有 approved 且已发布的文档可被检索。
+
+    状态机：draft -> pending -> approved / rejected；新版本发布后必须重新审核。
+    """
+
+    DRAFT = "draft"
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
 class RetrievalQuality(StrEnum):
     """检索质量分级：只有 ok/high 才允许把结果作为引用依据。"""
 
@@ -76,7 +88,9 @@ class RetrievalQuality(StrEnum):
     HIGH = "high"
 
 
+# 检索可见性 = 已发布（active）+ 审核通过；两者缺一不可。
 RETRIEVABLE_DOCUMENT_STATUSES = (DocumentStatus.ACTIVE,)
+RETRIEVABLE_REVIEW_STATUSES = (KnowledgeReviewStatus.APPROVED,)
 CITATION_QUALITIES = (RetrievalQuality.OK, RetrievalQuality.HIGH)
 TERMINAL_INGESTION_STATUSES = (
     IngestionJobStatus.SUCCEEDED,

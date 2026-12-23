@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -20,6 +22,7 @@ from mindcare.modules.knowledge.domain.enums import DocumentStatus, RetrievalQua
 from mindcare.modules.knowledge.infrastructure.models import (
     KnowledgeBase,
     KnowledgeDocument,
+    KnowledgeDocumentReview,
     KnowledgeDocumentVersion,
     KnowledgeIngestionJob,
 )
@@ -52,6 +55,31 @@ class CreateDocumentIn(BaseModel):
     knowledge_base_id: str
     file_id: str
     title: str | None = Field(default=None, max_length=200)
+    # 阶段 6：内容来源与适用范围（检索与合规都需要可追溯）
+    source_title: str | None = Field(default=None, max_length=300)
+    source_publisher: str | None = Field(default=None, max_length=200)
+    source_url: str | None = Field(default=None, max_length=500)
+    source_published_on: date | None = None
+    applicable_scope: str | None = Field(default=None, max_length=300)
+    copyright_note: str | None = Field(default=None, max_length=300)
+    tags: list[str] | None = None
+
+
+class ReviewIn(BaseModel):
+    approved: bool
+    comment: str | None = Field(default=None, max_length=500)
+
+
+class ReviewOut(BaseModel):
+    id: str
+    decision: str
+    document_version: int | None
+    comment: str | None
+    reviewed_at: str | None
+
+
+class ReviewListOut(BaseModel):
+    items: list[ReviewOut]
 
 
 class CreateVersionIn(BaseModel):
@@ -63,6 +91,14 @@ class DocumentOut(BaseModel):
     knowledge_base_id: str
     title: str
     status: str
+    review_status: str
+    source_title: str | None
+    source_publisher: str | None
+    source_url: str | None
+    source_published_on: str | None
+    applicable_scope: str | None
+    copyright_note: str | None
+    reviewed_at: str | None
     current_version: int | None
     published_version: int | None
     chunk_count: int
@@ -199,11 +235,33 @@ def _document_out(session: Session, document: KnowledgeDocument) -> DocumentOut:
         knowledge_base_id=base.public_id if base else "",
         title=document.title,
         status=document.status.value,
+        review_status=document.review_status.value,
+        source_title=document.source_title,
+        source_publisher=document.source_publisher,
+        source_url=document.source_url,
+        source_published_on=(
+            document.source_published_on.isoformat()
+            if document.source_published_on is not None
+            else None
+        ),
+        applicable_scope=document.applicable_scope,
+        copyright_note=document.copyright_note,
+        reviewed_at=_iso(document.reviewed_at),
         current_version=document.current_version,
         published_version=document.published_version,
         chunk_count=document.chunk_count,
         error_code=document.error_code,
         updated_at=_iso(document.updated_at),
+    )
+
+
+def _review_out(row: KnowledgeDocumentReview) -> ReviewOut:
+    return ReviewOut(
+        id=row.public_id,
+        decision=row.decision.value,
+        document_version=row.document_version,
+        comment=row.comment,
+        reviewed_at=_iso(row.reviewed_at),
     )
 
 
@@ -271,6 +329,13 @@ def create_document(
             knowledge_base_public_id=payload.knowledge_base_id,
             file_public_id=payload.file_id,
             title=payload.title,
+            source_title=payload.source_title,
+            source_publisher=payload.source_publisher,
+            source_url=payload.source_url,
+            source_published_on=payload.source_published_on,
+            applicable_scope=payload.applicable_scope,
+            copyright_note=payload.copyright_note,
+            tags=payload.tags,
         )
         session.commit()
         job_public_id = job.public_id
@@ -373,6 +438,43 @@ def restore_document(
         document = ingestion.restore_document(session, public_id)
         session.commit()
         return _document_out(session, document)
+    except Exception as exc:  # noqa: BLE001
+        raise _error(exc) from exc
+
+
+@router.post("/documents/{public_id}/review", response_model=DocumentOut)
+def review_document(
+    public_id: str,
+    payload: ReviewIn,
+    admin: AdminUser = Depends(write_guard),
+    session: Session = Depends(db_session),
+) -> DocumentOut:
+    """Safety/专业内容审核：通过后才会进入线上检索范围。"""
+    try:
+        document = ingestion.review_document(
+            session,
+            admin,
+            document_public_id=public_id,
+            approved=payload.approved,
+            comment=payload.comment,
+        )
+        session.commit()
+        return _document_out(session, document)
+    except Exception as exc:  # noqa: BLE001
+        raise _error(exc) from exc
+
+
+@router.get("/documents/{public_id}/reviews", response_model=ReviewListOut)
+def list_document_reviews(
+    public_id: str,
+    limit: int = Query(default=20, ge=1, le=100),
+    _: AdminUser = Depends(read_guard),
+    session: Session = Depends(db_session),
+) -> ReviewListOut:
+    try:
+        document = ingestion.get_document(session, public_id, include_deleted=True)
+        rows = ingestion.list_document_reviews(session, document, limit=limit)
+        return ReviewListOut(items=[_review_out(row) for row in rows])
     except Exception as exc:  # noqa: BLE001
         raise _error(exc) from exc
 

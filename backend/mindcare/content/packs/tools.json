@@ -1,0 +1,690 @@
+{
+  "version": "1.0.0",
+  "document_note": "MindCare 自助工具内容包（阶段 6）。所有工具均为结构化自助练习，不构成诊断或治疗；版本号遵循语义化版本，内容变更必须发布新版本并重新审核。",
+  "categories": [
+    {
+      "code": "emotion_regulation",
+      "name": "情绪调节",
+      "description": "识别、命名与记录情绪，降低情绪强度并观察变化。",
+      "sort_order": 10
+    },
+    {
+      "code": "stress_relief",
+      "name": "压力调节",
+      "description": "在高唤醒状态下先稳定身体，再把压力拆成可处理的部分。",
+      "sort_order": 20
+    },
+    {
+      "code": "awareness_growth",
+      "name": "觉察与成长",
+      "description": "看见想法、优势与价值方向，把觉察转化为具体行动。",
+      "sort_order": 30
+    },
+    {
+      "code": "relationship_review",
+      "name": "关系与复盘",
+      "description": "练习边界表达，并通过周期性复盘调整节奏。",
+      "sort_order": 40
+    }
+  ],
+  "tools": [
+    {
+      "code": "emotion_log",
+      "category": "emotion_regulation",
+      "name": "情绪记录",
+      "summary": "用固定五栏记录一次情绪事件，把模糊的难受拆成可描述的部分。",
+      "goal": "提升情绪觉察与命名能力，积累可用于复盘的情绪数据。",
+      "risk_level": "low",
+      "difficulty": "easy",
+      "evidence_level": "B",
+      "applicable_conditions": ["经常说不清自己的感受", "希望追踪情绪与事件的关联", "想为复盘积累可比较的记录"],
+      "contraindications": {
+        "risk_levels": ["high"],
+        "conditions": [],
+        "consent_scopes": []
+      },
+      "estimated_duration_minutes": 8,
+      "tags": ["情绪", "记录", "觉察"],
+      "version": "1.0.0",
+      "safety_notes": [
+        "本练习仅用于自我记录，不构成诊断或治疗",
+        "若书写过程中出现强烈痛苦，可以随时停止并寻求支持",
+        "记录内容属于敏感信息，请留意保存与分享范围"
+      ],
+      "evidence_sources": [
+        "Emotional Wellness Toolkit (NIMH, 2021)",
+        "NICE CG113 Generalised anxiety disorder and panic disorder in adults (2020)"
+      ],
+      "content": {
+        "steps": [
+          "找一个安静的位置，先做三次自然呼吸，把注意力收回到当下。",
+          "写下触发事件，只写可观察的事实，不写评价。",
+          "选一个最接近的情绪词，并给强度打 0–10 分。",
+          "写下最明显的身体感受，以及当时脑中闪过的第一句话。",
+          "记录你实际做了什么、结果如何，不做自我评判。"
+        ],
+        "step_details": [
+          {"duration_seconds": 60, "tip": "不需要一次写完整，先让身体安静下来。"},
+          {"duration_seconds": 90, "tip": "事实与评价分开写，后面回看才可用。"},
+          {"duration_seconds": 60, "tip": "词越具体越好，避免只写「难受」。"},
+          {"duration_seconds": 90, "tip": "身体感受常常比想法更早出现。"},
+          {"duration_seconds": 120, "tip": "只记录行为与结果，先不分析对错。"}
+        ],
+        "input_fields": [
+          {"key": "situation", "label": "发生了什么（事实）", "type": "text", "required": true},
+          {"key": "emotion_word", "label": "最接近的情绪词", "type": "text", "required": true},
+          {"key": "intensity", "label": "情绪强度（0–10）", "type": "scale", "min": 0, "max": 10, "required": true},
+          {"key": "body_sensation", "label": "身体感受", "type": "text", "required": false}
+        ],
+        "feedback_fields": [
+          {"key": "usefulness_score", "label": "这次记录对你有多有帮助", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "difficulty_score", "label": "这次记录的难度", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "mood_after", "label": "记录后的心情", "type": "scale", "min": 1, "max": 5, "required": false},
+          {"key": "would_repeat", "label": "愿意再次使用", "type": "boolean", "required": false},
+          {"key": "feedback_text", "label": "补充说明（可选）", "type": "text", "required": false}
+        ]
+      }
+    },
+    {
+      "code": "emotion_thermometer",
+      "category": "emotion_regulation",
+      "name": "情绪温度计",
+      "summary": "用 0–10 刻度给当下情绪量温，并记录触发与应对，形成强度变化轨迹。",
+      "goal": "在情绪升起时快速定位强度，判断是否需要先降唤醒再处理问题。",
+      "risk_level": "low",
+      "difficulty": "easy",
+      "evidence_level": "C",
+      "applicable_conditions": ["情绪起伏较大但难以量化", "希望判断何时应先暂停", "需要与咨询师沟通强度变化"],
+      "contraindications": {
+        "risk_levels": ["high"],
+        "conditions": [],
+        "consent_scopes": []
+      },
+      "estimated_duration_minutes": 5,
+      "tags": ["情绪", "自评量表", "快速练习"],
+      "version": "1.0.0",
+      "safety_notes": [
+        "评分是主观自评，不等同临床评估",
+        "量表分数仅用于自我观察，不用于判断是否需要治疗"
+      ],
+      "evidence_sources": [
+        "Emotional Wellness Toolkit (NIMH, 2021)",
+        "How to deal with stress (NHS, 2022)"
+      ],
+      "content": {
+        "steps": [
+          "停下当前动作，把注意力放到呼吸和身体接触面上。",
+          "给此刻的情绪强度打 0–10 分，并选一个情绪词。",
+          "写下触发因素，以及你能做的一个 5 分钟内的动作。",
+          "完成动作后再次评分，比较前后差异。"
+        ],
+        "step_details": [
+          {"duration_seconds": 40, "tip": "两脚踩地，感受支撑。"},
+          {"duration_seconds": 40, "tip": "第一反应的分值通常已经够用。"},
+          {"duration_seconds": 60, "tip": "动作要小到几乎无阻力。"},
+          {"duration_seconds": 60, "tip": "只比较差异，不评价好坏。"}
+        ],
+        "input_fields": [
+          {"key": "trigger", "label": "触发因素", "type": "text", "required": true},
+          {"key": "intensity_before", "label": "调节前强度（0–10）", "type": "scale", "min": 0, "max": 10, "required": true},
+          {"key": "intensity_after", "label": "调节后强度（0–10）", "type": "scale", "min": 0, "max": 10, "required": false},
+          {"key": "action_taken", "label": "你做了什么", "type": "text", "required": false}
+        ],
+        "feedback_fields": [
+          {"key": "usefulness_score", "label": "这个练习对你的帮助程度", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "difficulty_score", "label": "执行难度", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "mood_before", "label": "练习前心情", "type": "scale", "min": 1, "max": 5, "required": false},
+          {"key": "mood_after", "label": "练习后心情", "type": "scale", "min": 1, "max": 5, "required": false},
+          {"key": "would_repeat", "label": "愿意再次使用", "type": "boolean", "required": false}
+        ]
+      }
+    },
+    {
+      "code": "gratitude_journal",
+      "category": "emotion_regulation",
+      "name": "感恩日记",
+      "summary": "记录三件具体的小事与其中的人或细节，练习把注意力分配到已拥有的部分。",
+      "goal": "通过具体化的积极事件记录，改善情绪基调与关系感知。",
+      "risk_level": "low",
+      "difficulty": "easy",
+      "evidence_level": "C",
+      "applicable_conditions": ["容易只关注负面信息", "希望改善日常情绪基调", "想练习对关系的正面注意"],
+      "contraindications": {
+        "risk_levels": ["high"],
+        "conditions": [],
+        "consent_scopes": []
+      },
+      "estimated_duration_minutes": 6,
+      "tags": ["情绪", "积极心理", "书写"],
+      "version": "1.0.0",
+      "safety_notes": [
+        "本练习不是要求忽略困难，也不用于压抑负面情绪",
+        "如果书写时感到更糟，可以停止并改用其他方式"
+      ],
+      "evidence_sources": [
+        "Emotional Wellness Toolkit (NIMH, 2021)",
+        "Self-care (APA, 2023)"
+      ],
+      "content": {
+        "steps": [
+          "回想今天发生的三件小事，避免使用「还行」这类模糊描述。",
+          "每件事写一句具体细节，说明它为什么让你感觉稍微好一点。",
+          "为其中一件写下涉及的人，以及你愿意做的一个回应动作。",
+          "最后用一句话记录此刻的情绪。"
+        ],
+        "step_details": [
+          {"duration_seconds": 90, "tip": "越具体越好，例如一杯温度刚好的水。"},
+          {"duration_seconds": 90, "tip": "重点是细节，而不是意义升华。"},
+          {"duration_seconds": 60, "tip": "回应动作可以是发一条消息。"},
+          {"duration_seconds": 30, "tip": "一个情绪词即可。"}
+        ],
+        "input_fields": [
+          {"key": "gratitude_1", "label": "第一件事", "type": "text", "required": true},
+          {"key": "gratitude_2", "label": "第二件事", "type": "text", "required": true},
+          {"key": "gratitude_3", "label": "第三件事", "type": "text", "required": false},
+          {"key": "person_involved", "label": "涉及的人（可选）", "type": "text", "required": false}
+        ],
+        "feedback_fields": [
+          {"key": "usefulness_score", "label": "这次书写对你的帮助", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "difficulty_score", "label": "书写难度", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "mood_before", "label": "书写前心情", "type": "scale", "min": 1, "max": 5, "required": false},
+          {"key": "mood_after", "label": "书写后心情", "type": "scale", "min": 1, "max": 5, "required": false}
+        ]
+      }
+    },
+    {
+      "code": "breathing_awareness",
+      "category": "stress_relief",
+      "name": "呼吸觉察",
+      "summary": "用延长呼气的节律练习把身体唤醒度降下来，为后续处理问题做准备。",
+      "goal": "在压力或情绪升高时快速降低生理唤醒，恢复可思考状态。",
+      "risk_level": "low",
+      "difficulty": "easy",
+      "evidence_level": "B",
+      "applicable_conditions": ["压力下心跳加快、呼吸变浅", "需要会议或沟通前稳定状态", "入睡前难以放松"],
+      "contraindications": {
+        "risk_levels": ["high"],
+        "conditions": ["severe_respiratory_disease"],
+        "consent_scopes": []
+      },
+      "estimated_duration_minutes": 6,
+      "tags": ["压力", "呼吸", "身体调节"],
+      "version": "1.0.0",
+      "safety_notes": [
+        "若出现头晕、手麻，请恢复自然呼吸并缩短练习时长",
+        "有呼吸系统或心血管疾病者，开始前请咨询医生",
+        "本练习用于降低唤醒，不替代医疗处置"
+      ],
+      "evidence_sources": [
+        "How to deal with stress (NHS, 2022)",
+        "Stress (World Health Organization, 2023)"
+      ],
+      "content": {
+        "steps": [
+          "坐稳，双脚踩地，先做三次自然呼吸，不刻意控制。",
+          "采用吸 4 秒、呼 6 秒的节律，重复 8–10 轮。",
+          "把注意力放在呼气末端的放松感，而不是「有没有效果」。",
+          "结束后给身体唤醒度打 0–10 分，并记录一个观察。"
+        ],
+        "step_details": [
+          {"duration_seconds": 45, "tip": "先让呼吸自然，不要一上来就加深。"},
+          {"duration_seconds": 150, "tip": "呼气比吸气长是关键。"},
+          {"duration_seconds": 60, "tip": "跑神是正常的，带回呼吸即可。"},
+          {"duration_seconds": 45, "tip": "只记录观察，不评判成功与否。"}
+        ],
+        "input_fields": [
+          {"key": "arousal_before", "label": "练习前唤醒度（0–10）", "type": "scale", "min": 0, "max": 10, "required": true},
+          {"key": "arousal_after", "label": "练习后唤醒度（0–10）", "type": "scale", "min": 0, "max": 10, "required": false},
+          {"key": "body_observation", "label": "身体观察", "type": "text", "required": false}
+        ],
+        "feedback_fields": [
+          {"key": "usefulness_score", "label": "对你稳定状态的帮助", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "difficulty_score", "label": "执行难度", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "mood_after", "label": "练习后心情", "type": "scale", "min": 1, "max": 5, "required": false},
+          {"key": "would_repeat", "label": "愿意再次使用", "type": "boolean", "required": false}
+        ]
+      }
+    },
+    {
+      "code": "stress_unpacking",
+      "category": "stress_relief",
+      "name": "压力拆解",
+      "summary": "把一整团压力拆成可控与不可控，并为可控部分写下一步动作。",
+      "goal": "把模糊的压力体验转化为可执行的动作清单，降低无力感。",
+      "risk_level": "low",
+      "difficulty": "moderate",
+      "evidence_level": "B",
+      "applicable_conditions": ["同时有多件事压着", "反复思考但没有行动", "不知道从哪里开始"],
+      "contraindications": {
+        "risk_levels": ["high"],
+        "conditions": [],
+        "consent_scopes": []
+      },
+      "estimated_duration_minutes": 15,
+      "tags": ["压力", "问题解决", "书写"],
+      "version": "1.0.0",
+      "safety_notes": [
+        "拆解不是要求你独自承担所有问题",
+        "若压力来自人身安全或权益受损，请优先寻求外部支持",
+        "本练习不替代专业咨询或医疗建议"
+      ],
+      "evidence_sources": [
+        "Stress (APA, 2023)",
+        "Mental health at work (World Health Organization, 2024)"
+      ],
+      "content": {
+        "steps": [
+          "把所有让你紧张的事项逐条写出，一件一行，先不排序。",
+          "为每条标注可控程度：可控、部分可控、不可控。",
+          "对可控项写出 10 分钟内能开始的第一步。",
+          "对不可控项写下一个可接受的应对方式。",
+          "选出今天要执行的一条，并写下具体时间。"
+        ],
+        "step_details": [
+          {"duration_seconds": 180, "tip": "先写完再判断，避免边写边评价。"},
+          {"duration_seconds": 150, "tip": "部分可控最容易卡住，如实标注即可。"},
+          {"duration_seconds": 180, "tip": "动作要小，能立即开始。"},
+          {"duration_seconds": 120, "tip": "应对方式可以是求助或提前准备。"},
+          {"duration_seconds": 60, "tip": "只选一条，避免重新过载。"}
+        ],
+        "input_fields": [
+          {"key": "stress_items", "label": "压力事项清单", "type": "text", "required": true},
+          {"key": "controllable_item", "label": "今天要推进的一项", "type": "text", "required": true},
+          {"key": "next_action", "label": "第一步动作", "type": "text", "required": true},
+          {"key": "action_time", "label": "执行时间", "type": "text", "required": false}
+        ],
+        "feedback_fields": [
+          {"key": "usefulness_score", "label": "拆解对你的帮助", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "difficulty_score", "label": "执行难度", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "mood_before", "label": "练习前心情", "type": "scale", "min": 1, "max": 5, "required": false},
+          {"key": "mood_after", "label": "练习后心情", "type": "scale", "min": 1, "max": 5, "required": false},
+          {"key": "feedback_text", "label": "补充说明（可选）", "type": "text", "required": false}
+        ]
+      }
+    },
+    {
+      "code": "self_compassion",
+      "category": "stress_relief",
+      "name": "自我关怀",
+      "summary": "用承认、共通与行动三句话回应自己的困难，替代自我批评。",
+      "goal": "在受挫时降低自我攻击，同时保留向前行动的方向。",
+      "risk_level": "low",
+      "difficulty": "moderate",
+      "evidence_level": "B",
+      "applicable_conditions": ["犯错后反复自责", "对他人宽容对自己苛刻", "害怕停下来就落后"],
+      "contraindications": {
+        "risk_levels": ["high"],
+        "conditions": [],
+        "consent_scopes": []
+      },
+      "estimated_duration_minutes": 10,
+      "tags": ["自我关怀", "情绪调节", "书写"],
+      "version": "1.0.0",
+      "safety_notes": [
+        "自我关怀不等于放弃责任或忽略后果",
+        "若自我批评伴随强烈羞耻或自伤念头，请寻求专业支持",
+        "本练习不替代心理治疗"
+      ],
+      "evidence_sources": [
+        "Emotional Wellness Toolkit (NIMH, 2021)",
+        "Self-care (APA, 2023)"
+      ],
+      "content": {
+        "steps": [
+          "写下触发自我批评的具体事件，只描述事实。",
+          "写出批评者最常说的那句话，并标注它的语气。",
+          "写出三句话：这件事确实很难、很多人也会卡住、我现在能做的最小一步。",
+          "把第三句变成今天可以完成的一个动作。"
+        ],
+        "step_details": [
+          {"duration_seconds": 90, "tip": "事实与评价分开，能降低强度。"},
+          {"duration_seconds": 90, "tip": "标注语气有助于把它当成声音而不是事实。"},
+          {"duration_seconds": 180, "tip": "三句话按顺序写，不跳步。"},
+          {"duration_seconds": 60, "tip": "动作要小，完成即可。"}
+        ],
+        "input_fields": [
+          {"key": "event", "label": "发生了什么", "type": "text", "required": true},
+          {"key": "critic_sentence", "label": "批评者的原话", "type": "text", "required": true},
+          {"key": "kind_sentence", "label": "你会对朋友说的话", "type": "text", "required": true},
+          {"key": "tiny_step", "label": "今天的最小一步", "type": "text", "required": true}
+        ],
+        "feedback_fields": [
+          {"key": "usefulness_score", "label": "这次练习的帮助程度", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "difficulty_score", "label": "执行难度", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "mood_before", "label": "练习前心情", "type": "scale", "min": 1, "max": 5, "required": false},
+          {"key": "mood_after", "label": "练习后心情", "type": "scale", "min": 1, "max": 5, "required": false}
+        ]
+      }
+    },
+    {
+      "code": "thought_record",
+      "category": "awareness_growth",
+      "name": "想法记录",
+      "summary": "记录自动化想法，检验证据，并生成一个更贴近事实的替代想法。",
+      "goal": "识别反复出现的自动化想法，降低其对情绪与行为的直接影响。",
+      "risk_level": "medium",
+      "difficulty": "advanced",
+      "evidence_level": "B",
+      "applicable_conditions": ["反复出现同一类担心", "情绪反应与事实不匹配", "希望练习认知重评"],
+      "contraindications": {
+        "risk_levels": ["high"],
+        "conditions": ["acute_psychosis"],
+        "consent_scopes": []
+      },
+      "estimated_duration_minutes": 20,
+      "tags": ["认知", "书写", "觉察"],
+      "version": "1.0.0",
+      "safety_notes": [
+        "不要求你「往好处想」，只要求更贴近事实",
+        "若记录引发强烈情绪或解离感，请停止并寻求专业支持",
+        "本练习不替代认知行为治疗，重度抑郁或创伤相关困扰请在专业指导下进行"
+      ],
+      "evidence_sources": [
+        "NICE CG113 Generalised anxiety disorder and panic disorder in adults (2020)",
+        "Depression (World Health Organization, 2023)"
+      ],
+      "content": {
+        "steps": [
+          "写下情境，只记录事实与时间地点。",
+          "写下当时自动出现的想法，尽量用原话。",
+          "列出支持与不支持该想法的证据，各至少两条。",
+          "写一个更平衡的替代想法，保留不确定性。",
+          "记录采取新想法后，情绪强度与行为的差别。"
+        ],
+        "step_details": [
+          {"duration_seconds": 120, "tip": "先事实，后解读。"},
+          {"duration_seconds": 120, "tip": "原话越具体越有价值。"},
+          {"duration_seconds": 300, "tip": "两边都要写，避免只找反证。"},
+          {"duration_seconds": 180, "tip": "替代想法不需要让人舒服，只需更准确。"},
+          {"duration_seconds": 120, "tip": "记录差别，不下结论。"}
+        ],
+        "input_fields": [
+          {"key": "situation", "label": "情境", "type": "text", "required": true},
+          {"key": "automatic_thought", "label": "自动化想法", "type": "text", "required": true},
+          {"key": "evidence_for", "label": "支持证据", "type": "text", "required": true},
+          {"key": "evidence_against", "label": "不支持证据", "type": "text", "required": true},
+          {"key": "balanced_thought", "label": "更平衡的想法", "type": "text", "required": true}
+        ],
+        "feedback_fields": [
+          {"key": "usefulness_score", "label": "这次记录对你的帮助", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "difficulty_score", "label": "执行难度", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "mood_before", "label": "记录前心情", "type": "scale", "min": 1, "max": 5, "required": false},
+          {"key": "mood_after", "label": "记录后心情", "type": "scale", "min": 1, "max": 5, "required": false},
+          {"key": "would_repeat", "label": "愿意再次使用", "type": "boolean", "required": false}
+        ]
+      }
+    },
+    {
+      "code": "strengths_exploration",
+      "category": "awareness_growth",
+      "name": "优势探索",
+      "summary": "从三次顺利的经历中提炼可重复的行为模式，并设计一次使用场景。",
+      "goal": "建立基于事实的自我评价，减少只看不足的倾向。",
+      "risk_level": "low",
+      "difficulty": "moderate",
+      "evidence_level": "C",
+      "applicable_conditions": ["自我评价长期偏低", "准备面试或述职", "希望在协作中更清楚自己的贡献"],
+      "contraindications": {
+        "risk_levels": ["high"],
+        "conditions": [],
+        "consent_scopes": []
+      },
+      "estimated_duration_minutes": 18,
+      "tags": ["优势", "自我认知", "书写"],
+      "version": "1.0.0",
+      "safety_notes": [
+        "优势描述用于自我理解，不用于给他人贴标签",
+        "避免把优势绝对化，任何优势都有适用边界",
+        "本练习不替代职业咨询或心理测评"
+      ],
+      "evidence_sources": [
+        "Self-care (APA, 2023)",
+        "Mental health action plan 2013-2030 (World Health Organization, 2021)"
+      ],
+      "content": {
+        "steps": [
+          "回想三次「做得比较顺」的具体经历，写下发生了什么。",
+          "为每次经历写出你实际做过的动作，而不是结果。",
+          "找出重复出现的两到三个行为模式。",
+          "为其中一个模式写一个本周可使用的具体场景。"
+        ],
+        "step_details": [
+          {"duration_seconds": 240, "tip": "越小的事越容易观察清楚。"},
+          {"duration_seconds": 240, "tip": "只写动作，例如「提前列了三项要点」。"},
+          {"duration_seconds": 180, "tip": "重复出现的才是模式。"},
+          {"duration_seconds": 120, "tip": "场景要具体到时间与对象。"}
+        ],
+        "input_fields": [
+          {"key": "experience_1", "label": "第一次经历", "type": "text", "required": true},
+          {"key": "experience_2", "label": "第二次经历", "type": "text", "required": true},
+          {"key": "pattern", "label": "提炼出的行为模式", "type": "text", "required": true},
+          {"key": "use_scene", "label": "本周使用场景", "type": "text", "required": false}
+        ],
+        "feedback_fields": [
+          {"key": "usefulness_score", "label": "对你的帮助", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "difficulty_score", "label": "执行难度", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "mood_before", "label": "练习前心情", "type": "scale", "min": 1, "max": 5, "required": false},
+          {"key": "mood_after", "label": "练习后心情", "type": "scale", "min": 1, "max": 5, "required": false}
+        ]
+      }
+    },
+    {
+      "code": "values_clarification",
+      "category": "awareness_growth",
+      "name": "价值观澄清",
+      "summary": "通过三个问题找出最重要的价值方向，并转化为本周可执行的小动作。",
+      "goal": "在多个选择之间建立判断依据，减少被短期情绪牵着走。",
+      "risk_level": "low",
+      "difficulty": "moderate",
+      "evidence_level": "C",
+      "applicable_conditions": ["面临职业或关系选择", "常感到做的事情没意义", "容易被他人期待带走"],
+      "contraindications": {
+        "risk_levels": ["high"],
+        "conditions": [],
+        "consent_scopes": []
+      },
+      "estimated_duration_minutes": 20,
+      "tags": ["价值观", "自我认知", "决策"],
+      "version": "1.0.0",
+      "safety_notes": [
+        "澄清价值不是要求立刻做出重大改变",
+        "本练习保持中立，不涉及宗教或政治立场",
+        "本练习不替代心理咨询或职业规划咨询"
+      ],
+      "evidence_sources": [
+        "Self-care (APA, 2023)",
+        "Emotional Wellness Toolkit (NIMH, 2021)"
+      ],
+      "content": {
+        "steps": [
+          "回答三个问题：最近一次觉得「这样做是对的」、无人评价仍会做的事、最不想成为的人。",
+          "从答案中提炼三个价值词，例如诚实、稳定、连接。",
+          "为每个价值写一个本周可执行的小动作。",
+          "选出一个动作并写下执行时间。"
+        ],
+        "step_details": [
+          {"duration_seconds": 360, "tip": "写具体事件，避免抽象口号。"},
+          {"duration_seconds": 180, "tip": "价值词不超过三个。"},
+          {"duration_seconds": 240, "tip": "动作要小到 30 分钟内可完成。"},
+          {"duration_seconds": 60, "tip": "只选一个，先做起来。"}
+        ],
+        "input_fields": [
+          {"key": "right_moment", "label": "觉得「这样做是对的」的时刻", "type": "text", "required": true},
+          {"key": "value_words", "label": "三个价值词", "type": "text", "required": true},
+          {"key": "weekly_action", "label": "本周动作", "type": "text", "required": true},
+          {"key": "action_time", "label": "执行时间", "type": "text", "required": false}
+        ],
+        "feedback_fields": [
+          {"key": "usefulness_score", "label": "这次澄清的帮助", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "difficulty_score", "label": "执行难度", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "would_repeat", "label": "愿意再次使用", "type": "boolean", "required": false},
+          {"key": "feedback_text", "label": "补充说明（可选）", "type": "text", "required": false}
+        ]
+      }
+    },
+    {
+      "code": "problem_solving",
+      "category": "awareness_growth",
+      "name": "问题解决",
+      "summary": "用结构化五步处理一个具体困扰：定义、发散、评估、执行、复盘。",
+      "goal": "把反复担心转化为一次性决策流程，减少反刍。",
+      "risk_level": "low",
+      "difficulty": "moderate",
+      "evidence_level": "B",
+      "applicable_conditions": ["有一个反复困扰的具体问题", "选项多但迟迟不决定", "担心占据大量时间"],
+      "contraindications": {
+        "risk_levels": ["high"],
+        "conditions": [],
+        "consent_scopes": []
+      },
+      "estimated_duration_minutes": 20,
+      "tags": ["问题解决", "决策", "书写"],
+      "version": "1.0.0",
+      "safety_notes": [
+        "只处理可控范围内的具体问题",
+        "涉及健康、法律或财务的重大决定，请咨询相应专业人士",
+        "本练习不替代专业咨询"
+      ],
+      "evidence_sources": [
+        "NICE CG113 Generalised anxiety disorder and panic disorder in adults (2020)",
+        "Stress (APA, 2023)"
+      ],
+      "content": {
+        "steps": [
+          "用一句话定义问题，确保它具体且可判断是否解决。",
+          "写下至少三个可能方案，先不评价。",
+          "为每个方案列出成本、收益与可行性，选出一个。",
+          "写下执行步骤与时间，并设定一个检查点。",
+          "检查点回看：结果如何，下一步调整什么。"
+        ],
+        "step_details": [
+          {"duration_seconds": 120, "tip": "问题越大越要缩小范围。"},
+          {"duration_seconds": 240, "tip": "至少包含一个「不做改变」的选项。"},
+          {"duration_seconds": 300, "tip": "可行性比完美更重要。"},
+          {"duration_seconds": 180, "tip": "检查点写具体日期。"},
+          {"duration_seconds": 120, "tip": "复盘只调整，不追责。"}
+        ],
+        "input_fields": [
+          {"key": "problem_definition", "label": "问题定义", "type": "text", "required": true},
+          {"key": "options", "label": "备选方案", "type": "text", "required": true},
+          {"key": "chosen_option", "label": "选择的方案", "type": "text", "required": true},
+          {"key": "next_step", "label": "下一步与时间", "type": "text", "required": true}
+        ],
+        "feedback_fields": [
+          {"key": "usefulness_score", "label": "流程对你的帮助", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "difficulty_score", "label": "执行难度", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "mood_before", "label": "练习前心情", "type": "scale", "min": 1, "max": 5, "required": false},
+          {"key": "mood_after", "label": "练习后心情", "type": "scale", "min": 1, "max": 5, "required": false}
+        ]
+      }
+    },
+    {
+      "code": "interpersonal_boundaries",
+      "category": "relationship_review",
+      "name": "人际边界",
+      "summary": "用四段式表达一条具体边界，并预设对方不接受时的自我保护动作。",
+      "goal": "把关系中的模糊不适转化为可沟通、可执行的一条边界。",
+      "risk_level": "medium",
+      "difficulty": "advanced",
+      "evidence_level": "C",
+      "applicable_conditions": ["经常答应不想做的事", "在关系中感到长期被消耗", "难以拒绝他人请求"],
+      "contraindications": {
+        "risk_levels": ["high"],
+        "conditions": ["ongoing_abusive_relationship"],
+        "consent_scopes": []
+      },
+      "estimated_duration_minutes": 15,
+      "tags": ["人际关系", "边界", "沟通"],
+      "version": "1.0.0",
+      "safety_notes": [
+        "若关系中存在威胁、控制或暴力，请优先保障安全并寻求外部支持",
+        "边界表达可能引发短期冲突，属于正常过程",
+        "本练习不替代心理咨询或法律建议"
+      ],
+      "evidence_sources": [
+        "Relationships (APA, 2023)",
+        "Emotional Wellness Toolkit (NIMH, 2021)"
+      ],
+      "content": {
+        "steps": [
+          "写下让你不舒服的具体行为，只描述可观察的部分。",
+          "写一条边界：这类行为对你造成的影响是什么。",
+          "用四段式组织表达：事实、感受、需要、请求。",
+          "写下如果对方不接受，你会执行的自我保护动作。"
+        ],
+        "step_details": [
+          {"duration_seconds": 120, "tip": "区分行为与动机，先不猜测意图。"},
+          {"duration_seconds": 120, "tip": "影响要具体，例如时间被占用。"},
+          {"duration_seconds": 240, "tip": "请求要可执行、可协商。"},
+          {"duration_seconds": 120, "tip": "只写你能做到的部分。"}
+        ],
+        "input_fields": [
+          {"key": "behavior", "label": "具体行为", "type": "text", "required": true},
+          {"key": "impact", "label": "对你的影响", "type": "text", "required": true},
+          {"key": "boundary_statement", "label": "边界表达", "type": "text", "required": true},
+          {"key": "self_protection", "label": "自我保护动作", "type": "text", "required": false}
+        ],
+        "feedback_fields": [
+          {"key": "usefulness_score", "label": "这次练习的帮助", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "difficulty_score", "label": "表达难度", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "mood_before", "label": "练习前心情", "type": "scale", "min": 1, "max": 5, "required": false},
+          {"key": "mood_after", "label": "练习后心情", "type": "scale", "min": 1, "max": 5, "required": false}
+        ]
+      }
+    },
+    {
+      "code": "weekly_review",
+      "category": "relationship_review",
+      "name": "一周复盘",
+      "summary": "用四个问题回顾一周的情绪、行动与关系，为下周留一个调整点。",
+      "goal": "把零散记录整合成可执行的调整，避免只积累数据不产生变化。",
+      "risk_level": "low",
+      "difficulty": "moderate",
+      "evidence_level": "C",
+      "applicable_conditions": ["已经在做情绪或练习记录", "希望看到一段时间的变化", "想为下周设定一个重点"],
+      "contraindications": {
+        "risk_levels": ["high"],
+        "conditions": [],
+        "consent_scopes": []
+      },
+      "estimated_duration_minutes": 15,
+      "tags": ["复盘", "习惯", "整合"],
+      "version": "1.0.0",
+      "safety_notes": [
+        "复盘用于调整节奏，不用于自我审判",
+        "只保留一个调整点，避免重新过载",
+        "本练习不替代专业评估"
+      ],
+      "evidence_sources": [
+        "Emotional Wellness Toolkit (NIMH, 2021)",
+        "Self-care (APA, 2023)"
+      ],
+      "content": {
+        "steps": [
+          "回看本周记录，写下出现最多的情绪词与情境类别。",
+          "写下本周完成的一件小事，以及它带来的变化。",
+          "写下一个仍然卡住的点，并区分可控与不可控。",
+          "为下周设定一个调整点，并写明如何判断是否做到。"
+        ],
+        "step_details": [
+          {"duration_seconds": 240, "tip": "只看模式，不逐条评价。"},
+          {"duration_seconds": 150, "tip": "越小的事越真实。"},
+          {"duration_seconds": 180, "tip": "不可控的部分允许先放下。"},
+          {"duration_seconds": 150, "tip": "调整点只保留一个。"}
+        ],
+        "input_fields": [
+          {"key": "top_emotion", "label": "本周出现最多的情绪", "type": "text", "required": true},
+          {"key": "completed_thing", "label": "本周完成的一件小事", "type": "text", "required": true},
+          {"key": "stuck_point", "label": "仍卡住的点", "type": "text", "required": false},
+          {"key": "next_focus", "label": "下周调整点", "type": "text", "required": true}
+        ],
+        "feedback_fields": [
+          {"key": "usefulness_score", "label": "复盘对你的帮助", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "difficulty_score", "label": "执行难度", "type": "scale", "min": 1, "max": 5, "required": true},
+          {"key": "would_repeat", "label": "下周还愿意做", "type": "boolean", "required": false},
+          {"key": "feedback_text", "label": "补充说明（可选）", "type": "text", "required": false}
+        ]
+      }
+    }
+  ]
+}

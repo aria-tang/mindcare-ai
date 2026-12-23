@@ -13,13 +13,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     Enum,
     ForeignKey,
     Index,
@@ -40,6 +41,7 @@ from mindcare.modules.knowledge.domain.enums import (
     IngestionJobStatus,
     IngestionStage,
     KnowledgeBaseStatus,
+    KnowledgeReviewStatus,
     RetrievalQuality,
 )
 
@@ -84,6 +86,7 @@ class KnowledgeDocument(IdMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_knowledge_documents_base_status", "knowledge_base_id", "status"),
         Index("ix_knowledge_documents_status_updated", "status", "updated_at"),
+        Index("ix_knowledge_documents_review_status", "review_status"),
     )
 
     knowledge_base_id: Mapped[int] = mapped_column(
@@ -99,6 +102,24 @@ class KnowledgeDocument(IdMixin, TimestampMixin, Base):
     )
     language: Mapped[str] = mapped_column(String(8), nullable=False, default="zh")
     tags: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    # 阶段 6：内容来源与审核（只有 approved 且已发布的文档可被检索）
+    source_title: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    source_publisher: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    source_published_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    applicable_scope: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    copyright_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    review_status: Mapped[KnowledgeReviewStatus] = mapped_column(
+        _enum(KnowledgeReviewStatus, "knowledge_review_status"),
+        nullable=False,
+        default=KnowledgeReviewStatus.DRAFT,
+    )
+    reviewed_by_admin_id: Mapped[int | None] = mapped_column(
+        BIGINT(unsigned=True),
+        ForeignKey("admin_users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=3), nullable=True)
     status: Mapped[DocumentStatus] = mapped_column(
         _enum(DocumentStatus, "knowledge_document_status"),
         nullable=False,
@@ -230,6 +251,34 @@ class KnowledgeIngestionJob(IdMixin, TimestampMixin, Base):
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=3), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=3), nullable=True)
+
+
+class KnowledgeDocumentReview(IdMixin, TimestampMixin, Base):
+    """内容审核记录（阶段 6）：逐次追加，不覆盖历史结论。"""
+
+    __tablename__ = "knowledge_document_reviews"
+    __table_args__ = (
+        Index("ix_knowledge_document_reviews_document", "document_id", "reviewed_at"),
+        Index("ix_knowledge_document_reviews_decision", "decision", "reviewed_at"),
+    )
+
+    document_id: Mapped[int] = mapped_column(
+        BIGINT(unsigned=True),
+        ForeignKey("knowledge_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    # 审核针对的内容版本（= 当时的 published_version），便于追溯具体内容
+    document_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reviewer_id: Mapped[int | None] = mapped_column(
+        BIGINT(unsigned=True),
+        ForeignKey("admin_users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    decision: Mapped[KnowledgeReviewStatus] = mapped_column(
+        _enum(KnowledgeReviewStatus, "knowledge_review_decision"), nullable=False
+    )
+    comment: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    reviewed_at: Mapped[datetime] = mapped_column(DATETIME(fsp=3), nullable=False)
 
 
 class RetrievalRun(IdMixin, Base):
