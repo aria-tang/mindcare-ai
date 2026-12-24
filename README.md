@@ -12,6 +12,8 @@
 
 ```powershell
 cd "\Mindcare Agent\Project\mindcare-ai"
+# 激活（Windows）
+.venv\Scripts\activate
 
 # 安装 Python 3.13 并同步依赖（首次会自动下载 Python 3.13）
 uv python install 3.13
@@ -24,6 +26,16 @@ uv run pytest -v
 # 启动 API
 uv run uvicorn apps.api.main:app --reload --port 8000
 # 打开 http://localhost:8000/health
+# Worker
+uv run celery -A apps.worker.main:celery_app worker -Q ai,indexing,maintenance,notification --pool=solo -l info
+# beat（-s 指到临时目录，避免在仓库根目录留下 celerybeat-schedule）
+uv run celery -A apps.worker.main:celery_app beat -l info -s "$env:TEMP\mindcare-celerybeat-schedule"
+# 前端
+cd apps/web; npm run dev
+# 普通用户登录url
+http://localhost:5174/login
+# 管理员登录url
+http://localhost:5173/admin/login
 ```
 
 ## 基础设施（Step 2）
