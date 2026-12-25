@@ -28,6 +28,7 @@ import {
   updateRecord,
   type EmotionRecord,
 } from "../../features/emotions/api";
+import { listConsents, recordConsent } from "../../features/memory/api";
 import { formatDateTime, toDateTimeLocal } from "../../lib/format";
 import { normalizeError } from "../../lib/errors";
 import { useResource } from "../../lib/use-resource";
@@ -197,7 +198,11 @@ export function EmotionJournalPage() {
   const records = useResource(() => listRecords({ limit: 50 }), []);
   const candidates = useResource(() => listCandidates(), []);
   const trend = useResource(() => getTrends(30), []);
+  // 授权状态以服务端为准：情绪记录写入需要「敏感数据处理」授权，
+  // 与「我的记忆」中的长期/敏感记忆授权互相独立。
+  const consents = useResource(() => listConsents(), []);
 
+  const [granting, setGranting] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editing, setEditing] = useState<{ id: string; version: number } | null>(null);
   const [editDraft, setEditDraft] = useState<Draft>(emptyDraft);
@@ -210,6 +215,24 @@ export function EmotionJournalPage() {
   const refreshAll = useCallback(async () => {
     await Promise.all([records.reload(), candidates.reload(), trend.reload()]);
   }, [records, candidates, trend]);
+
+  const sensitiveConsentGranted =
+    consents.data?.find((item) => item.consent_type === "sensitive_data_processing")?.status ===
+    "granted";
+
+  const onGrantSensitiveConsent = async () => {
+    setGranting(true);
+    setActionError(null);
+    try {
+      await recordConsent("sensitive_data_processing", "grant");
+      await consents.reload();
+      setNotice("已授予敏感数据处理授权，现在可以保存情绪记录。");
+    } catch (err) {
+      setActionError(normalizeError(err).message);
+    } finally {
+      setGranting(false);
+    }
+  };
 
   const onCreate = async () => {
     setSubmitting(true);
@@ -227,7 +250,11 @@ export function EmotionJournalPage() {
       setNotice("已保存到情绪日记。");
       await refreshAll();
     } catch (err) {
-      setActionError(normalizeError(err).message);
+      const normalized = normalizeError(err);
+      setActionError(normalized.message);
+      if (normalized.code === "emotion_consent_required") {
+        void consents.reload();
+      }
     } finally {
       setSubmitting(false);
     }
@@ -311,6 +338,24 @@ export function EmotionJournalPage() {
         <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
           {actionError}
         </p>
+      ) : null}
+
+      {consents.data && !sensitiveConsentGranted ? (
+        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <p className="text-sm font-medium text-amber-900">保存情绪记录前需要「敏感数据处理」授权</p>
+          <p className="mt-1 text-xs text-amber-800">
+            「我的记忆」中的长期记忆 / 敏感记忆授权不覆盖情绪记录。此处授权仅用于写入你的情绪日记，
+            可随时在「我的记忆 → 授权管理」中撤回。
+          </p>
+          <button
+            type="button"
+            disabled={granting}
+            onClick={() => void onGrantSensitiveConsent()}
+            className={`${primaryButton} mt-3`}
+          >
+            {granting ? "授权中…" : "授予敏感数据处理授权"}
+          </button>
+        </div>
       ) : null}
 
       <div className="mt-6 grid gap-4 lg:grid-cols-2">

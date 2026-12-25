@@ -22,6 +22,7 @@ import {
   MEMORY_SENSITIVITY_LABELS,
   confirmMemory,
   deleteMemory,
+  getExtractionStatus,
   getMemorySettings,
   listConsents,
   listMemories,
@@ -39,13 +40,32 @@ import { formatDateTime } from "../../lib/format";
 import { useResource } from "../../lib/use-resource";
 
 const CATEGORIES = Object.keys(MEMORY_CATEGORY_LABELS) as MemoryCategory[];
-const MEMORY_CONSENTS: ConsentType[] = ["long_term_memory", "sensitive_memory"];
+
+/** 授权按用途分组：数据处理授权与记忆授权互相独立，不能互相替代。 */
+const CONSENT_GROUPS: { title: string; items: ConsentType[] }[] = [
+  {
+    title: "数据处理授权",
+    items: ["sensitive_data_processing"],
+  },
+  {
+    title: "记忆授权",
+    items: ["long_term_memory", "sensitive_memory"],
+  },
+];
+
+const CONSENT_HINTS: Record<string, string> = {
+  sensitive_data_processing:
+    "允许保存情绪记录等敏感数据。情绪日记保存前必须授予此项，与记忆授权相互独立。",
+  long_term_memory: "允许把明确范围内的信息作为跨会话长期记忆保存；不代表自动提取已开启。",
+  sensitive_memory: "仅允许处理已列明的敏感类别记忆；不等于情绪日记等敏感数据处理授权。",
+};
 
 export function MemoryPage() {
   const pending = useResource(() => listPendingMemories(), []);
   const saved = useResource(() => listMemories({ limit: 100 }), []);
   const settings = useResource(() => getMemorySettings(), []);
   const consents = useResource(() => listConsents(), []);
+  const extraction = useResource(() => getExtractionStatus(), []);
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -112,6 +132,7 @@ export function MemoryPage() {
     await run(async () => {
       const next = await updateMemorySettings({ [key]: !settings.data?.[key] });
       settings.setData(next);
+      await extraction.reload();
     });
   };
 
@@ -121,7 +142,7 @@ export function MemoryPage() {
   const onConsent = async (type: ConsentType, action: "grant" | "withdraw") => {
     await run(async () => {
       await recordConsent(type, action);
-      await Promise.all([consents.reload(), settings.reload()]);
+      await Promise.all([consents.reload(), settings.reload(), extraction.reload()]);
     }, action === "grant" ? `已授权：${CONSENT_LABELS[type]}` : `已撤回：${CONSENT_LABELS[type]}`);
   };
 
@@ -143,6 +164,12 @@ export function MemoryPage() {
 
       <div className="mt-6 space-y-4">
         <SectionCard title="待确认的候选记忆" hint="敏感内容只有你确认后才会生效。">
+          {extraction.data ? (
+            <p className="mb-3 rounded-lg bg-canvas px-3 py-2 text-xs text-muted">
+              {extraction.data.reason}
+              {extraction.data.note ? ` ${extraction.data.note}` : ""}
+            </p>
+          ) : null}
           {pending.loading ? <LoadingState /> : null}
           {pending.error ? (
             isPermissionError(pending.error) ? (
@@ -153,7 +180,12 @@ export function MemoryPage() {
           ) : null}
           {pending.data && !pending.loading ? (
             pending.data.length === 0 ? (
-              <EmptyState title="没有待确认的候选" description="对话中产生的记忆候选会出现在这里。" />
+              <EmptyState
+                title="没有待确认的候选"
+                description={
+                  extraction.data?.reason ?? "对话中产生的记忆候选会出现在这里。"
+                }
+              />
             ) : (
               <ul className="space-y-3">
                 {pending.data.map((memory) => (
@@ -359,6 +391,10 @@ export function MemoryPage() {
                   {settings.data.retrieval_enabled ? "已开启" : "已关闭"}
                 </button>
               </li>
+              <li className="rounded-lg bg-canvas px-3 py-2 text-xs text-muted">
+                三者关系：授权决定「允许保存什么」，自动提取决定「是否从对话生成候选」，
+                检索决定「回复是否引用已有记忆」。关闭自动提取不会删除已保存记忆；撤回授权会同时停止提取与检索。
+              </li>
               <li className="text-xs text-muted">
                 记忆策略版本：{settings.data.policy_version}
               </li>
@@ -372,31 +408,45 @@ export function MemoryPage() {
             <ErrorState error={consents.error} onRetry={() => void consents.reload()} />
           ) : null}
           {consents.data ? (
-            <ul className="space-y-3">
-              {MEMORY_CONSENTS.map((type) => {
-                const status = consentStatus(type);
-                const granted = status === "granted";
-                const updatedAt =
-                  consents.data?.find((item) => item.consent_type === type)?.updated_at ?? null;
-                return (
-                  <li key={type} className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-sm text-ink">{CONSENT_LABELS[type]}</p>
-                      <p className="text-xs text-muted">
-                        {granted ? "已授权" : "未授权"} · {formatDateTime(updatedAt)}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void onConsent(type, granted ? "withdraw" : "grant")}
-                      className={granted ? secondaryButton : primaryButton}
-                    >
-                      {granted ? "撤回授权" : "授权"}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="space-y-5">
+              {CONSENT_GROUPS.map((group) => (
+                <div key={group.title}>
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted">
+                    {group.title}
+                  </p>
+                  <ul className="mt-2 space-y-3">
+                    {group.items.map((type) => {
+                      const status = consentStatus(type);
+                      const granted = status === "granted";
+                      const updatedAt =
+                        consents.data?.find((item) => item.consent_type === type)?.updated_at ??
+                        null;
+                      return (
+                        <li
+                          key={type}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line px-3 py-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm text-ink">{CONSENT_LABELS[type]}</p>
+                            <p className="mt-1 text-xs text-muted">{CONSENT_HINTS[type] ?? ""}</p>
+                            <p className="mt-1 text-xs text-muted">
+                              {granted ? "已授权" : "未授权"} · {formatDateTime(updatedAt)}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void onConsent(type, granted ? "withdraw" : "grant")}
+                            className={granted ? secondaryButton : primaryButton}
+                          >
+                            {granted ? "撤回授权" : "授权"}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </div>
           ) : null}
         </SectionCard>
       </div>

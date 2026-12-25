@@ -168,6 +168,25 @@ export async function addAction(
   });
 }
 
+/** 编辑未完成行动项：改标题 / 描述，或用 order_index 调整位置。 */
+export async function updateAction(
+  goalId: string,
+  actionId: string,
+  input: { title?: string; description?: string | null; order_index?: number },
+): Promise<GrowthAction> {
+  return apiRequest<GrowthAction>(`/api/v1/growth/goals/${goalId}/actions/${actionId}`, {
+    method: "PATCH",
+    body: input,
+  });
+}
+
+/** 删除未完成的行动项；服务端会重算并保留可用进度。 */
+export async function deleteAction(goalId: string, actionId: string): Promise<void> {
+  return apiRequest<void>(`/api/v1/growth/goals/${goalId}/actions/${actionId}`, {
+    method: "DELETE",
+  });
+}
+
 export async function setActionStatus(
   goalId: string,
   actionId: string,

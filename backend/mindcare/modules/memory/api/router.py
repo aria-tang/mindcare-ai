@@ -73,6 +73,15 @@ class MemorySettingsIn(BaseModel):
     retrieval_enabled: bool | None = None
 
 
+class ExtractionStatusOut(BaseModel):
+    extraction_enabled: bool
+    consent_granted: bool
+    can_extract: bool
+    reason: str
+    policy_version: str
+    note: str
+
+
 class MemorySummaryOut(BaseModel):
     version: int
     summary: str
@@ -316,6 +325,32 @@ def patch_memory_settings(
     body = get_memory_settings(user=user, session=session)
     session.commit()
     return body
+
+
+@router.get("/memory/extraction-status", response_model=ExtractionStatusOut)
+def get_extraction_status(
+    user: User = Depends(current_user),
+    session: Session = Depends(db_session),
+) -> ExtractionStatusOut:
+    """解释当前是否会自动生成记忆候选，避免「候选长期为空」时用户无从判断。"""
+    state = memory_service.state_of(session, user)
+    if not state.consent_granted:
+        reason = "尚未授予长期记忆授权，系统不会提取记忆候选。"
+    elif not state.extraction_enabled:
+        reason = "自动提取已关闭，系统不会生成新的记忆候选。"
+    else:
+        reason = (
+            "自动提取已开启：仅当对话中出现明确的第一人称偏好、目标或事实陈述时"
+            "才会生成候选，闲聊不会产生候选。"
+        )
+    return ExtractionStatusOut(
+        extraction_enabled=state.extraction_enabled,
+        consent_granted=state.consent_granted,
+        can_extract=state.consent_granted and state.extraction_enabled,
+        reason=reason,
+        policy_version=policy.MEMORY_POLICY_VERSION,
+        note="候选必须经你确认后才会成为生效记忆；你可以随时拒绝或删除。",
+    )
 
 
 @router.get("/memory/summaries", response_model=list[MemorySummaryOut])

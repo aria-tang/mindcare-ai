@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import {
@@ -20,16 +20,78 @@ import {
   SESSION_STATUS_LABELS,
   applySessionAction,
   createSession,
+  getSession,
   getTool,
+  recordStep,
   submitFeedback,
   type PracticeFeedback,
-  type PracticeSession,
+  type PracticeSessionDetail,
+  type PracticeStepEvent,
+  type SessionAction,
+  type ToolVersion,
 } from "../../features/practice/api";
 import { normalizeError } from "../../lib/errors";
 import { formatMinutes } from "../../lib/format";
 import { useResource } from "../../lib/use-resource";
 
 const SCORE_OPTIONS = [1, 2, 3, 4, 5];
+const NO_EVENTS: PracticeStepEvent[] = [];
+
+/** 播放器使用的步骤视图：身份为 `s{index+1}`，与后端归一化规则一致。 */
+type PlayerStep = {
+  stepId: string;
+  text: string;
+  durationSeconds: number | null;
+  tip: string | null;
+};
+
+function buildSteps(content: ToolVersion["content"]): PlayerStep[] {
+  const rawSteps = content?.steps ?? [];
+  const details = content?.step_details ?? [];
+  return rawSteps.map((raw, index) => {
+    const detail = details[index] ?? null;
+    const duration = detail?.duration_seconds;
+    const tip = detail?.tip;
+    return {
+      stepId: `s${index + 1}`,
+      text: typeof raw === "string" ? raw : "",
+      durationSeconds: typeof duration === "number" && duration > 0 ? duration : null,
+      tip: typeof tip === "string" && tip.trim() ? tip.trim() : null,
+    };
+  });
+}
+
+function stepIdOfEvent(event: PracticeStepEvent, steps: PlayerStep[]): string | null {
+  const payload = event.payload ?? {};
+  const stepId = payload.step_id;
+  if (typeof stepId === "string" && steps.some((step) => step.stepId === stepId)) {
+    return stepId;
+  }
+  const index = payload.step_index;
+  if (typeof index === "number" && steps[index]) return steps[index].stepId;
+  return null;
+}
+
+function collectStepIds(
+  events: PracticeStepEvent[],
+  steps: PlayerStep[],
+  eventType: string,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const event of events) {
+    if (event.event_type !== eventType) continue;
+    const stepId = stepIdOfEvent(event, steps);
+    if (stepId) ids.add(stepId);
+  }
+  return ids;
+}
+
+function formatStepDuration(seconds: number): string {
+  if (seconds < 60) return `建议 ${seconds} 秒`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return rest ? `建议 ${minutes} 分 ${rest} 秒` : `建议 ${minutes} 分钟`;
+}
 
 function ScoreSelect({
   label,
@@ -62,7 +124,8 @@ export function PracticeDetailPage() {
   const { toolId = "" } = useParams();
   const detail = useResource(() => getTool(toolId), [toolId]);
 
-  const [session, setSession] = useState<PracticeSession | null>(null);
+  const [sessionDetail, setSessionDetail] = useState<PracticeSessionDetail | null>(null);
+  const [currentIndex, setCurrentIndex] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -76,11 +139,94 @@ export function PracticeDetailPage() {
   const [feedbackText, setFeedbackText] = useState("");
   const [wouldRepeat, setWouldRepeat] = useState<boolean | null>(null);
 
-  const run = async (task: () => Promise<PracticeSession>) => {
+  const session = sessionDetail?.session ?? null;
+  const status = session?.status;
+
+  /** 同一会话内同一步只上报一次 STEP_STARTED。 */
+  const startedStepsRef = useRef<Set<string>>(new Set());
+  const seededSessionRef = useRef<string | null>(null);
+  const refreshSeqRef = useRef(0);
+
+  const activeVersion = useMemo(() => {
+    if (!detail.data) return null;
+    const versions = detail.data.versions;
+    const matched = session?.tool_version
+      ? versions.find((item) => item.version === session.tool_version)
+      : undefined;
+    return matched ?? versions[0] ?? null;
+  }, [detail.data, session?.tool_version]);
+
+  const steps = useMemo(() => buildSteps(activeVersion?.content ?? null), [activeVersion]);
+  const events = sessionDetail?.events ?? NO_EVENTS;
+  const completedStepIds = useMemo(
+    () => collectStepIds(events, steps, "STEP_COMPLETED"),
+    [events, steps],
+  );
+
+  const safeIndex = steps.length === 0 ? 0 : Math.min(currentIndex, steps.length - 1);
+  const currentStep = steps[safeIndex] ?? null;
+  const isLastStep = steps.length > 0 && safeIndex === steps.length - 1;
+  const currentStepDone = currentStep ? completedStepIds.has(currentStep.stepId) : false;
+  const remainingSteps = steps.length - completedStepIds.size;
+
+  // 首次拿到会话（新建或恢复）时，用服务端事件定位到第一个未完成的步骤。
+  useEffect(() => {
+    if (!session || steps.length === 0) return;
+    if (seededSessionRef.current === session.id) return;
+    seededSessionRef.current = session.id;
+    startedStepsRef.current = collectStepIds(events, steps, "STEP_STARTED");
+    if (session.status === "in_progress") {
+      const done = collectStepIds(events, steps, "STEP_COMPLETED");
+      const firstPending = steps.findIndex((step) => !done.has(step.stepId));
+      setCurrentIndex(firstPending === -1 ? steps.length - 1 : firstPending);
+    } else {
+      setCurrentIndex(0);
+    }
+  }, [session, steps, events]);
+
+  // 进入某一步时上报 STEP_STARTED（组件内 Set 去重，不影响进度）。
+  useEffect(() => {
+    if (!session || status !== "in_progress" || !currentStep) return;
+    if (startedStepsRef.current.has(currentStep.stepId)) return;
+    startedStepsRef.current.add(currentStep.stepId);
+    recordStep(session.id, {
+      event_type: "STEP_STARTED",
+      step_id: currentStep.stepId,
+      step_index: safeIndex,
+      event_key: crypto.randomUUID(),
+      payload: null,
+    }).then(
+      () => {
+        // 每次上报后重新拉取会话详情，进度条只读服务端 completion_percent。
+        void refreshSession(session.id).catch(() => undefined);
+      },
+      (err) => {
+        startedStepsRef.current.delete(currentStep.stepId);
+        setError(normalizeError(err).message);
+      },
+    );
+  }, [session, status, currentStep, safeIndex]);
+
+  const refreshSession = async (sessionId: string): Promise<PracticeSessionDetail> => {
+    // 只采用最新一次请求的结果，避免并发上报时旧响应覆盖新进度。
+    const seq = ++refreshSeqRef.current;
+    const next = await getSession(sessionId);
+    if (seq === refreshSeqRef.current) setSessionDetail(next);
+    return next;
+  };
+
+  const runAction = async (action: SessionAction) => {
+    if (!session) return;
     setBusy(true);
     setError(null);
     try {
-      setSession(await task());
+      await applySessionAction(session.id, action);
+      await refreshSession(session.id);
+      setConfirmAbandon(false);
+      if (action === "pause") setNotice("已暂停，进度已保存在服务端。");
+      if (action === "resume") setNotice("已继续本次练习，可以从上次未完成的步骤接着做。");
+      if (action === "skip") setNotice("已跳过这次练习，可以回看步骤但进度不再变化。");
+      if (action === "abandon") setNotice("已退出并放弃这次练习。");
     } catch (err) {
       setError(normalizeError(err).message);
     } finally {
@@ -95,15 +241,71 @@ export function PracticeDetailPage() {
     setError(null);
     setNotice(null);
     setFeedbackSaved(null);
+    setConfirmAbandon(false);
     try {
       // 用户点击开始即确认创建会话（后端要求 confirmed=true），随后进入进行中。
       const created = await createSession({
         tool_id: detail.data.tool.id,
         tool_version_id: version?.id ?? null,
       });
-      setSession(await applySessionAction(created.id, "start"));
+      await applySessionAction(created.id, "start");
+      setCurrentIndex(0);
+      await refreshSession(created.id);
+      setNotice("练习已开始，跟着当前步骤做，完成后点「已完成，下一步」。");
     } catch (err) {
       setError(normalizeError(err).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onStepDone = async () => {
+    if (!session || !currentStep) return;
+    if (currentStepDone) {
+      if (!isLastStep) setCurrentIndex(safeIndex + 1);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await recordStep(session.id, {
+        event_type: "STEP_COMPLETED",
+        step_id: currentStep.stepId,
+        step_index: safeIndex,
+        event_key: crypto.randomUUID(),
+        payload: null,
+      });
+      const next = await refreshSession(session.id);
+      if (next.session.status === "in_progress" && !isLastStep) setCurrentIndex(safeIndex + 1);
+      if (isLastStep) setNotice("所有步骤已完成，可以结束本次练习。");
+    } catch (err) {
+      setError(normalizeError(err).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onFinish = async () => {
+    if (!session) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await applySessionAction(session.id, "complete");
+      const next = await refreshSession(session.id);
+      if (next.session.status === "completed") {
+        setNotice("练习已完成，可以在下方记录这次的自评。");
+      }
+    } catch (err) {
+      // 后端在还有未完成步骤时返回 422，展示原文并回到第一个未完成的步骤补齐。
+      setError(normalizeError(err).message);
+      try {
+        const next = await refreshSession(session.id);
+        const done = collectStepIds(next.events, steps, "STEP_COMPLETED");
+        const firstPending = steps.findIndex((step) => !done.has(step.stepId));
+        if (firstPending >= 0) setCurrentIndex(firstPending);
+      } catch {
+        // 刷新失败时保留当前展示，错误信息已在上方呈现。
+      }
     } finally {
       setBusy(false);
     }
@@ -131,7 +333,22 @@ export function PracticeDetailPage() {
     }
   };
 
-  const status = session?.status;
+  const statusHint = (() => {
+    switch (status) {
+      case "pending":
+        return "会话尚未开始，点下方「开始练习」进入分步播放。";
+      case "paused":
+        return "会话已暂停，进度保存在服务端；点「继续」回到未完成的步骤。";
+      case "completed":
+        return "练习已完成，步骤仅供回看。";
+      case "skipped":
+        return "练习已跳过，步骤仅供回看。";
+      case "abandoned":
+        return "练习已放弃，步骤仅供回看。";
+      default:
+        return null;
+    }
+  })();
 
   return (
     <div className="mx-auto w-full max-w-3xl px-6 py-8">
@@ -211,30 +428,105 @@ export function PracticeDetailPage() {
               </div>
             </SectionCard>
 
-            <SectionCard title="步骤">
-              {(() => {
-                const steps = detail.data.versions[0]?.content?.steps;
-                if (!steps || steps.length === 0) {
-                  return <p className="text-sm text-muted">该版本还没有可展示的步骤。</p>;
-                }
-                return (
-                  <ol className="list-decimal space-y-2 pl-5 text-sm text-ink">
-                    {steps.map((step, index) => (
-                      <li key={`${index}-${step}`}>{step}</li>
-                    ))}
-                  </ol>
-                );
-              })()}
-              {detail.data.versions[0]?.safety_notes?.length ? (
+            <SectionCard
+              title="分步练习"
+              hint={
+                status === "in_progress"
+                  ? "跟着当前步骤做，完成后点「已完成，下一步」；进度只按服务端记录的已完成步骤计算。"
+                  : session
+                    ? "当前会话不在进行中，步骤只供查看。"
+                    : "点下方「开始练习」进入分步播放。"
+              }
+              action={
+                steps.length > 0 ? (
+                  <StatusPill tone={status === "in_progress" ? "brand" : "muted"}>
+                    第 {safeIndex + 1} / {steps.length} 步
+                  </StatusPill>
+                ) : undefined
+              }
+            >
+              {steps.length === 0 || !currentStep ? (
+                <p className="text-sm text-muted">该版本还没有可展示的步骤。</p>
+              ) : (
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-line bg-canvas px-4 py-4">
+                    <p className="text-xs text-muted">
+                      第 {safeIndex + 1} 步 · 共 {steps.length} 步
+                    </p>
+                    <p className="mt-2 break-words text-sm leading-relaxed text-ink">
+                      {currentStep.text}
+                    </p>
+                    {currentStep.durationSeconds || currentStep.tip ? (
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        {currentStep.durationSeconds ? (
+                          <StatusPill>{formatStepDuration(currentStep.durationSeconds)}</StatusPill>
+                        ) : null}
+                        {currentStep.tip ? (
+                          <p className="min-w-0 break-words text-xs text-muted">{currentStep.tip}</p>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {status === "in_progress" ? (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={busy || safeIndex === 0}
+                        onClick={() => setCurrentIndex(Math.max(0, safeIndex - 1))}
+                        className={secondaryButton}
+                      >
+                        上一步
+                      </button>
+                      {isLastStep && currentStepDone ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void onFinish()}
+                          className={primaryButton}
+                        >
+                          {busy ? "处理中…" : "完成练习"}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void onStepDone()}
+                          className={primaryButton}
+                        >
+                          {busy
+                            ? "记录中…"
+                            : currentStepDone
+                              ? "下一步"
+                              : isLastStep
+                                ? "标记本步完成"
+                                : "已完成，下一步"}
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
+
+                  {status === "in_progress" && isLastStep && remainingSteps > 0 ? (
+                    <p className="text-xs text-muted">
+                      还有 {remainingSteps} 个步骤未完成，补齐后才能结束练习。
+                    </p>
+                  ) : null}
+
+                  {statusHint ? (
+                    <p className="rounded-lg bg-canvas px-3 py-2 text-xs text-muted">{statusHint}</p>
+                  ) : null}
+                </div>
+              )}
+              {activeVersion?.safety_notes?.length ? (
                 <div className="mt-4 rounded-lg bg-canvas px-3 py-2 text-xs text-muted">
-                  {detail.data.versions[0].safety_notes.join("；")}
+                  {activeVersion.safety_notes.join("；")}
                 </div>
               ) : null}
             </SectionCard>
 
             <SectionCard
-              title="开始练习"
-              hint="可以随时暂停、跳过或放弃；状态以服务端记录为准。"
+              title="练习状态"
+              hint="可以随时暂停、跳过或退出；进度以服务端记录为准，不提供手动改进度。"
               action={
                 session ? (
                   <StatusPill tone={status === "completed" ? "brand" : "muted"}>
@@ -274,62 +566,38 @@ export function PracticeDetailPage() {
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => void run(() => applySessionAction(session.id, "start"))}
+                        onClick={() => void runAction("start")}
                         className={primaryButton}
                       >
                         开始
                       </button>
                     ) : null}
                     {status === "in_progress" ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void run(() => applySessionAction(session.id, "pause"))}
-                          className={secondaryButton}
-                        >
-                          暂停
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            void run(() => applySessionAction(session.id, "complete", 100))
-                          }
-                          className={primaryButton}
-                        >
-                          完成练习
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void runAction("pause")}
+                        className={secondaryButton}
+                      >
+                        暂停
+                      </button>
                     ) : null}
                     {status === "paused" ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void run(() => applySessionAction(session.id, "resume"))}
-                          className={primaryButton}
-                        >
-                          继续
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            void run(() => applySessionAction(session.id, "complete", 100))
-                          }
-                          className={secondaryButton}
-                        >
-                          直接完成
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void runAction("resume")}
+                        className={primaryButton}
+                      >
+                        继续
+                      </button>
                     ) : null}
                     {status === "in_progress" || status === "paused" || status === "pending" ? (
                       <>
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => void run(() => applySessionAction(session.id, "skip"))}
+                          onClick={() => void runAction("skip")}
                           className={subtleButton}
                         >
                           跳过
@@ -339,12 +607,10 @@ export function PracticeDetailPage() {
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() =>
-                                void run(() => applySessionAction(session.id, "abandon"))
-                              }
+                              onClick={() => void runAction("abandon")}
                               className={dangerButton}
                             >
-                              确认放弃
+                              确认退出
                             </button>
                             <button
                               type="button"
@@ -360,12 +626,17 @@ export function PracticeDetailPage() {
                             onClick={() => setConfirmAbandon(true)}
                             className={subtleButton}
                           >
-                            放弃
+                            退出练习
                           </button>
                         )}
                       </>
                     ) : null}
                   </div>
+                  {confirmAbandon ? (
+                    <p className="text-xs text-muted">
+                      退出会放弃这次练习，已完成的步骤仍会保留在记录里，但不会再计入进度。
+                    </p>
+                  ) : null}
                 </div>
               )}
             </SectionCard>

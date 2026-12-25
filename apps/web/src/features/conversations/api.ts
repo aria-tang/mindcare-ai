@@ -37,6 +37,11 @@ export async function getConversation(publicId: string): Promise<Conversation> {
   return apiRequest<Conversation>(`/api/v1/conversations/${publicId}`);
 }
 
+/** 删除对话（服务端为软删除）：立即阻断访问，并取消未完成执行。 */
+export async function deleteConversation(publicId: string): Promise<void> {
+  await apiRequest<void>(`/api/v1/conversations/${publicId}`, { method: "DELETE" });
+}
+
 export type MessagePageQuery = {
   afterSequence?: number;
   beforeSequence?: number;

@@ -43,6 +43,8 @@ class GrowthEventType(StrEnum):
     UPDATED = "updated"
     STATUS_CHANGED = "status_changed"
     ACTION_ADDED = "action_added"
+    ACTION_UPDATED = "action_updated"
+    ACTION_DELETED = "action_deleted"
     ACTION_COMPLETED = "action_completed"
     ACTION_SKIPPED = "action_skipped"
 
@@ -66,8 +68,9 @@ ALLOWED_TRANSITIONS: dict[GrowthGoalStatus, tuple[GrowthGoalStatus, ...]] = {
         GrowthGoalStatus.ACTIVE,
         GrowthGoalStatus.ABANDONED,
     ),
-    GrowthGoalStatus.COMPLETED: (),
-    GrowthGoalStatus.ABANDONED: (),
+    # 结束态目标允许「重新开启」，否则误操作结束后计划将永久不可调整。
+    GrowthGoalStatus.COMPLETED: (GrowthGoalStatus.ACTIVE,),
+    GrowthGoalStatus.ABANDONED: (GrowthGoalStatus.ACTIVE,),
 }
 
 TERMINAL_STATUSES = (GrowthGoalStatus.COMPLETED, GrowthGoalStatus.ABANDONED)

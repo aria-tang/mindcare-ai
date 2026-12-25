@@ -70,6 +70,7 @@ class ActionIn(BaseModel):
 
 class StepIn(BaseModel):
     event_type: PracticeEventType
+    step_id: str | None = Field(default=None, max_length=64)
     step_index: int | None = Field(default=None, ge=0)
     event_key: str | None = Field(default=None, max_length=36)
     payload: dict | None = None
@@ -436,6 +437,7 @@ def record_step(
             user,
             session_public_id=session_id,
             event_type=payload.event_type,
+            step_id=payload.step_id,
             step_index=payload.step_index,
             event_key=payload.event_key,
             payload=payload.payload,

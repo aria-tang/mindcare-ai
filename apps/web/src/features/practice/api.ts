@@ -32,12 +32,23 @@ export type Tool = {
   current_version_review_status: string | null;
 };
 
+/** 步骤补充信息：与 `content.steps` 按下标对应，可缺省。 */
+export type ToolStepDetail = {
+  duration_seconds?: number | null;
+  tip?: string | null;
+  [key: string]: unknown;
+};
+
 export type ToolVersion = {
   id: string;
   version: string;
   review_status: string;
   published_at: string | null;
-  content: { steps?: string[]; [key: string]: unknown } | null;
+  content: {
+    steps?: string[];
+    step_details?: (ToolStepDetail | null)[] | null;
+    [key: string]: unknown;
+  } | null;
   safety_notes: string[] | null;
   evidence_sources: string[] | null;
 };
@@ -81,14 +92,29 @@ export type PracticeFeedback = {
 
 export type PracticeSessionDetail = {
   session: PracticeSession;
-  events: {
-    id: string;
-    event_type: string;
-    event_key: string;
-    occurred_at: string | null;
-    payload: Record<string, unknown> | null;
-  }[];
+  events: PracticeStepEvent[];
   feedback: PracticeFeedback | null;
+};
+
+/** 步骤事件：进度只由服务端按 STEP_COMPLETED 事件计算。 */
+export type PracticeStepEventType = "STEP_STARTED" | "STEP_COMPLETED";
+
+export type PracticeStepEvent = {
+  id: string;
+  event_type: string;
+  event_key: string;
+  occurred_at: string | null;
+  payload: Record<string, unknown> | null;
+};
+
+export type StepEventInput = {
+  event_type: PracticeStepEventType;
+  /** 步骤身份（`s1` 起），与 `content.steps` 下标对应。 */
+  step_id?: string | null;
+  step_index?: number | null;
+  /** 幂等键，每次上报生成新的唯一值。 */
+  event_key?: string | null;
+  payload?: Record<string, unknown> | null;
 };
 
 export type PracticeSessionList = { items: PracticeSession[]; total: number };
@@ -182,6 +208,17 @@ export async function applySessionAction(
       completionPercent === undefined
         ? {}
         : { completion_percent: completionPercent },
+  });
+}
+
+/** 上报步骤事件（STEP_STARTED / STEP_COMPLETED），返回服务端事件对象。 */
+export async function recordStep(
+  sessionId: string,
+  input: StepEventInput,
+): Promise<PracticeStepEvent> {
+  return apiRequest<PracticeStepEvent>(`/api/v1/practice/sessions/${sessionId}/steps`, {
+    method: "POST",
+    body: input,
   });
 }
 

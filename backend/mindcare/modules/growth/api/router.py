@@ -74,9 +74,12 @@ class ActionCreateIn(BaseModel):
     order_index: int | None = Field(default=None, ge=0)
 
 
-class ActionStatusIn(BaseModel):
-    status: GrowthActionStatus
+class ActionUpdateIn(BaseModel):
+    status: GrowthActionStatus | None = None
     practice_session_id: str | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=policy.MAX_TITLE_LENGTH)
+    description: str | None = Field(default=None, max_length=policy.MAX_DESCRIPTION_LENGTH)
+    order_index: int | None = Field(default=None, ge=0)
 
 
 class ActionOut(BaseModel):
@@ -427,28 +430,62 @@ def add_action(
 
 
 @router.patch("/goals/{goal_id}/actions/{action_id}", response_model=ActionOut)
-def change_action_status(
+def change_action(
     goal_id: str,
     action_id: str,
-    payload: ActionStatusIn,
+    payload: ActionUpdateIn,
     user: User = Depends(current_user),
     session: Session = Depends(db_session),
 ) -> ActionOut:
     try:
-        action = growth_service.set_action_status(
-            session,
-            user,
-            goal_id,
-            action_id,
-            target=payload.status,
-            practice_session_public_id=payload.practice_session_id,
-        )
+        if payload.status is not None:
+            action = growth_service.set_action_status(
+                session,
+                user,
+                goal_id,
+                action_id,
+                target=payload.status,
+                practice_session_public_id=payload.practice_session_id,
+            )
+        elif (
+            payload.title is not None
+            or payload.description is not None
+            or payload.order_index is not None
+        ):
+            action = growth_service.update_action(
+                session,
+                user,
+                goal_id,
+                action_id,
+                title=payload.title,
+                description=payload.description,
+                order_index=payload.order_index,
+            )
+        else:
+            raise growth_service.GrowthError("没有需要更新的字段")
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         raise _error(exc) from exc
     body = _action_out(session, action)
     session.commit()
     return body
+
+
+@router.delete(
+    "/goals/{goal_id}/actions/{action_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+def delete_action(
+    goal_id: str,
+    action_id: str,
+    user: User = Depends(current_user),
+    session: Session = Depends(db_session),
+) -> None:
+    try:
+        growth_service.delete_action(session, user, goal_id, action_id)
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        raise _error(exc) from exc
+    session.commit()
 
 
 @router.get("/goals/{goal_id}/suggestions", response_model=SuggestionListOut)

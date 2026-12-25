@@ -377,12 +377,22 @@ def change_status(
 
     now = utcnow()
     before = {"status": goal.status.value, "version": goal.version}
+    reopened = target == GrowthGoalStatus.ACTIVE and goal.status in (
+        GrowthGoalStatus.COMPLETED,
+        GrowthGoalStatus.ABANDONED,
+    )
     goal.status = target
     goal.version += 1
     if target == GrowthGoalStatus.COMPLETED:
         goal.completed_at = now
     if target in (GrowthGoalStatus.COMPLETED, GrowthGoalStatus.ABANDONED):
         goal.closed_at = now
+    if reopened:
+        # 重新开启：清除结束标记，保留历史完成时间语义前先归档到事件中。
+        goal.closed_at = None
+        goal.completed_at = None
+        goal.started_at = goal.started_at or now
+        reason = reason or "reopened"
     _add_event(
         session,
         goal,
@@ -391,7 +401,11 @@ def change_status(
         actor_id=user.public_id,
         reason=reason,
         before=before,
-        after={"status": goal.status.value, "version": goal.version},
+        after={
+            "status": goal.status.value,
+            "version": goal.version,
+            "reopened": reopened,
+        },
     )
     session.flush()
     log.info(
@@ -415,7 +429,7 @@ def update_goal(
 ) -> GrowthGoal:
     goal = _require_goal(session, user, public_id)
     if goal.status in (GrowthGoalStatus.COMPLETED, GrowthGoalStatus.ABANDONED):
-        raise GrowthStateError("已结束的目标不能再修改")
+        raise GrowthStateError("已结束的目标不能再修改；如仍需调整，请先重新开启目标")
     _ensure_version(goal, expected_version)
 
     before = {
@@ -523,7 +537,9 @@ def set_action_status(
 ) -> GrowthGoalAction:
     goal = _require_goal(session, user, public_id)
     if goal.status in (GrowthGoalStatus.COMPLETED, GrowthGoalStatus.ABANDONED):
-        raise GrowthStateError("已结束的目标不能再变更行动项")
+        raise GrowthStateError(
+            "已结束的目标不能再变更行动项；如仍需调整，请先重新开启目标"
+        )
     action = _require_action(session, goal, action_public_id)
     if action.status == target:
         return action
@@ -576,6 +592,111 @@ def set_action_status(
         progress_percent=progress,
     )
     return action
+
+
+def update_action(
+    session: Session,
+    user: User,
+    public_id: str,
+    action_public_id: str,
+    *,
+    title: str | None = None,
+    description: str | None = None,
+    order_index: int | None = None,
+) -> GrowthGoalAction:
+    """编辑未完成行动项；已结束目标需先重新开启。"""
+    goal = _require_goal(session, user, public_id)
+    if goal.status not in OPEN_STATUSES:
+        raise GrowthStateError(
+            "已结束的目标不能再修改行动项；如仍需调整，请先重新开启目标"
+        )
+    action = _require_action(session, goal, action_public_id)
+    if action.status in (GrowthActionStatus.COMPLETED, GrowthActionStatus.SKIPPED):
+        raise GrowthStateError("已完成或已跳过的行动项不能修改")
+    if title is None and description is None and order_index is None:
+        raise GrowthError("没有需要更新的字段")
+
+    before = {
+        "action_id": action.public_id,
+        "title": action.title,
+        "description": action.description,
+        "order_index": action.order_index,
+    }
+    if title is not None:
+        action.title = _clean_title(title)
+    if description is not None:
+        action.description = _clean_description(description)
+    if order_index is not None:
+        ordered = [row for row in _actions_of(session, goal) if row.id != action.id]
+        position = max(0, min(order_index, len(ordered)))
+        ordered.insert(position, action)
+        for index, row in enumerate(ordered):
+            row.order_index = index
+
+    goal.version += 1
+    _add_event(
+        session,
+        goal,
+        event_type=GrowthEventType.ACTION_UPDATED,
+        actor_type=ActorType.USER,
+        actor_id=user.public_id,
+        before=before,
+        after={
+            "action_id": action.public_id,
+            "title": action.title,
+            "description": action.description,
+            "order_index": action.order_index,
+        },
+    )
+    session.flush()
+    log.info(
+        "growth.action.updated",
+        user_id=user.id,
+        goal_id=goal.public_id,
+        action_id=action.public_id,
+    )
+    return action
+
+
+def delete_action(
+    session: Session,
+    user: User,
+    public_id: str,
+    action_public_id: str,
+) -> float:
+    """删除未完成行动项并重算进度；返回删除后的进度百分比。"""
+    goal = _require_goal(session, user, public_id)
+    if goal.status not in OPEN_STATUSES:
+        raise GrowthStateError(
+            "已结束的目标不能再删除行动项；如仍需调整，请先重新开启目标"
+        )
+    action = _require_action(session, goal, action_public_id)
+    if action.status == GrowthActionStatus.COMPLETED:
+        raise GrowthStateError("已完成的行动项不能删除")
+
+    remaining = [row for row in _actions_of(session, goal) if row.id != action.id]
+    session.delete(action)
+    for index, row in enumerate(remaining):
+        row.order_index = index
+    progress = _recalculate_progress(session, goal, remaining)
+    goal.version += 1
+    _add_event(
+        session,
+        goal,
+        event_type=GrowthEventType.ACTION_DELETED,
+        actor_type=ActorType.USER,
+        actor_id=user.public_id,
+        before={"action_id": action.public_id, "title": action.title},
+        after={"progress_percent": progress},
+    )
+    session.flush()
+    log.info(
+        "growth.action.deleted",
+        user_id=user.id,
+        goal_id=goal.public_id,
+        action_id=action_public_id,
+    )
+    return progress
 
 
 # ------------------------------------------------------------------ 读取

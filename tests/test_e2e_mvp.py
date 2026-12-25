@@ -445,6 +445,29 @@ def test_mvp_end_to_end_flow(mvp_env: SimpleNamespace) -> None:
     assert _data(started)["status"] == "in_progress"
     assert _data(started)["started_at"] is not None
 
+    # 完成条件以工具版本步骤为准：逐步上报完成事件后再完成会话。
+    tool_detail = client.get(
+        f"/api/v1/practice-tools/{practice_body['tool_id']}", headers=headers
+    )
+    assert tool_detail.status_code == 200, tool_detail.text
+    versions = _data(tool_detail)["versions"]
+    current = next(
+        (item for item in versions if item["version"] == practice_body["tool_version"]),
+        versions[0],
+    )
+    step_count = len((current.get("content") or {}).get("steps") or [])
+    for index in range(step_count):
+        step = client.post(
+            f"/api/v1/practice/sessions/{session_id}/steps",
+            headers=headers,
+            json={
+                "event_type": "STEP_COMPLETED",
+                "step_index": index,
+                "event_key": f"e2e-step-{index}",
+            },
+        )
+        assert step.status_code == 200, step.text
+
     completed = client.post(f"/api/v1/practice/sessions/{session_id}/complete", headers=headers)
     assert completed.status_code == 200, completed.text
     completed_body = _data(completed)
@@ -475,10 +498,12 @@ def test_mvp_end_to_end_flow(mvp_env: SimpleNamespace) -> None:
 
     detail = _data(client.get(f"/api/v1/practice/sessions/{session_id}", headers=headers))
     assert detail["session"]["status"] == "completed"
-    assert [event["event_type"] for event in detail["events"]] == [
-        "SESSION_STARTED",
-        "SESSION_COMPLETED",
-    ]
+    # 步骤事件按工具版本的步骤数逐个记录，进度由服务端据此计算。
+    event_types = [event["event_type"] for event in detail["events"]]
+    assert event_types[0] == "SESSION_STARTED"
+    assert event_types[-1] == "SESSION_COMPLETED"
+    assert event_types.count("STEP_COMPLETED") == step_count
+    assert detail["session"]["completion_percent"] == 100.0
     assert detail["feedback"]["usefulness_score"] == 4
 
     # ---- 步骤 6：创建成长目标 -> 确认 ----

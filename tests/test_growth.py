@@ -354,13 +354,67 @@ def test_actions_drive_progress_and_terminal_state(growth_env) -> None:
     assert finished.status_code == 200, finished.text
     assert _data(finished)["status"] == "completed"
 
-    invalid = client.post(
+    # 结束态目标允许受控重新开启，以便继续调整计划。
+    reopened = client.post(
         f"/api/v1/growth/goals/{goal_id}/status",
         headers=growth_env.headers,
         json={"status": "active"},
     )
-    assert invalid.status_code == 422, invalid.text
-    assert _error_code(invalid) == "growth_invalid_state"
+    assert reopened.status_code == 200, reopened.text
+    assert _data(reopened)["status"] == "active"
+    assert _data(reopened)["completed_at"] is None
+
+    detail = _data(
+        client.get(f"/api/v1/growth/goals/{goal_id}", headers=growth_env.headers)
+    )
+    reopened_event = detail["events"][-1]
+    assert reopened_event["event_type"] == "status_changed"
+    assert reopened_event["after"]["reopened"] is True
+
+    # 重新开启后可追加行动项，进度按新的有效行动项重算。
+    extra = client.post(
+        f"/api/v1/growth/goals/{goal_id}/actions",
+        headers=growth_env.headers,
+        json={"title": "复盘一次练习感受"},
+    )
+    assert extra.status_code == 201, extra.text
+    detail = _data(
+        client.get(f"/api/v1/growth/goals/{goal_id}", headers=growth_env.headers)
+    )
+    assert detail["goal"]["progress_percent"] == 50.0
+
+    # 未完成的行动项可编辑、可删除。
+    edited = client.patch(
+        f"/api/v1/growth/goals/{goal_id}/actions/{_data(extra)['id']}",
+        headers=growth_env.headers,
+        json={"title": "复盘两次练习感受", "order_index": 0},
+    )
+    assert edited.status_code == 200, edited.text
+    assert _data(edited)["title"] == "复盘两次练习感受"
+    assert _data(edited)["order_index"] == 0
+
+    removed = client.delete(
+        f"/api/v1/growth/goals/{goal_id}/actions/{_data(extra)['id']}",
+        headers=growth_env.headers,
+    )
+    assert removed.status_code == 204, removed.text
+    detail = _data(
+        client.get(f"/api/v1/growth/goals/{goal_id}", headers=growth_env.headers)
+    )
+    assert [item["title"] for item in detail["actions"]] == [
+        "记录一次压力事件",
+        "睡前做 4-7-8 呼吸",
+    ]
+    # 跳过项仍保留在列表中但不再计入进度分母。
+    assert detail["goal"]["progress_percent"] == 100.0
+
+    # 已完成的行动项不可删除。
+    blocked = client.delete(
+        f"/api/v1/growth/goals/{goal_id}/actions/{_data(first)['id']}",
+        headers=growth_env.headers,
+    )
+    assert blocked.status_code == 422, blocked.text
+    assert _error_code(blocked) == "growth_invalid_state"
 
 
 # ------------------------------------------------------------------ 工具约束

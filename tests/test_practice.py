@@ -284,6 +284,24 @@ def _create_session(
     return _data(resp)
 
 
+def _complete_all_steps(
+    headers: dict[str, str], session_id: str, count: int = 3, prefix: str = "step"
+) -> None:
+    """测试工具版本固定为三步内容；逐步上报完成事件以推进服务端进度。"""
+    for index in range(count):
+        resp = client.post(
+            f"/api/v1/practice/sessions/{session_id}/steps",
+            headers=headers,
+            json={
+                "event_type": "STEP_COMPLETED",
+                "step_id": f"s{index + 1}",
+                "step_index": index,
+                "event_key": f"{prefix}-{index}",
+            },
+        )
+        assert resp.status_code == 200, resp.text
+
+
 # ------------------------------------------------------------------ 状态机
 
 
@@ -314,6 +332,20 @@ def test_lifecycle_and_idempotent_complete(practice_env: PracticeEnv) -> None:
     )
     assert _data(resumed)["status"] == "in_progress"
 
+    # 未完成步骤时不能直接完成，避免凭空把进度置为 100%。
+    premature = client.post(
+        f"/api/v1/practice/sessions/{session_id}/complete", headers=headers
+    )
+    assert premature.status_code == 422, premature.text
+    assert _error_code(premature) == "invalid_practice_state"
+
+    # 逐步完成后进度由服务端累加。
+    _complete_all_steps(headers, session_id)
+    after_steps = client.get(
+        f"/api/v1/practice/sessions/{session_id}", headers=headers
+    )
+    assert _data(after_steps)["session"]["completion_percent"] == 100.0
+
     completed = client.post(
         f"/api/v1/practice/sessions/{session_id}/complete", headers=headers
     )
@@ -340,6 +372,9 @@ def test_lifecycle_and_idempotent_complete(practice_env: PracticeEnv) -> None:
         "SESSION_STARTED",
         "SESSION_PAUSED",
         "SESSION_RESUMED",
+        "STEP_COMPLETED",
+        "STEP_COMPLETED",
+        "STEP_COMPLETED",
         "SESSION_COMPLETED",
     ]
 
@@ -371,6 +406,11 @@ def test_illegal_transitions_and_confirmation(practice_env: PracticeEnv) -> None
     assert complete_pending.status_code == 422, complete_pending.text
 
     client.post(f"/api/v1/practice/sessions/{session_id}/start", headers=headers)
+    early_complete = client.post(
+        f"/api/v1/practice/sessions/{session_id}/complete", headers=headers
+    )
+    assert early_complete.status_code == 422, early_complete.text
+    _complete_all_steps(headers, session_id, prefix="illegal")
     client.post(f"/api/v1/practice/sessions/{session_id}/complete", headers=headers)
 
     start_completed = client.post(
@@ -471,6 +511,7 @@ def test_feedback_statistics_scales_and_export(practice_env: PracticeEnv) -> Non
 
     session_id = _create_session(headers, tool_id)["id"]
     client.post(f"/api/v1/practice/sessions/{session_id}/start", headers=headers)
+    _complete_all_steps(headers, session_id, prefix="feedback")
     client.post(f"/api/v1/practice/sessions/{session_id}/complete", headers=headers)
 
     feedback = client.post(

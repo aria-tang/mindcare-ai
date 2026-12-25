@@ -104,6 +104,75 @@ def _require_session(session: Session, user: User, public_id: str) -> PracticeSe
     return row
 
 
+def steps_of(version: ToolVersion | None) -> list[dict]:
+    """把工具版本的步骤内容归一化为稳定步骤定义（step_id 不依赖数组下标）。
+
+    兼容两种内容形态：
+      - `steps: ["说明", ...]`（字符串）+ 可选 `step_details`（逐步补充信息）；
+      - `steps: [{"step_id": ..., "title": ..., ...}, ...]`。
+    """
+    if version is None:
+        return []
+    content = version.content or {}
+    raw_steps = content.get("steps") or []
+    details = content.get("step_details") or []
+    steps: list[dict] = []
+    for index, raw in enumerate(raw_steps):
+        detail = details[index] if index < len(details) and isinstance(details[index], dict) else {}
+        if isinstance(raw, dict):
+            step_id = str(raw.get("step_id") or f"s{index + 1}")
+            title = str(raw.get("title") or raw.get("instruction") or "")
+            steps.append({**detail, **raw, "step_id": step_id, "index": index, "title": title})
+            continue
+        steps.append(
+            {
+                **detail,
+                "step_id": f"s{index + 1}",
+                "index": index,
+                "title": str(raw),
+            }
+        )
+    return steps
+
+
+def _completed_step_ids(
+    session: Session, row: PracticeSession, steps: list[dict]
+) -> set[str]:
+    """按事件流去重统计已完成步骤：以 step_id 为长期身份，兼容历史 step_index。"""
+    by_index = {step["index"]: step["step_id"] for step in steps}
+    known_ids = {step["step_id"] for step in steps}
+    events = session.scalars(
+        select(PracticeSessionEvent).where(
+            PracticeSessionEvent.session_id == row.id,
+            PracticeSessionEvent.event_type == PracticeEventType.STEP_COMPLETED,
+        )
+    ).all()
+    completed: set[str] = set()
+    for event in events:
+        payload = event.event_payload or {}
+        step_id = payload.get("step_id")
+        if isinstance(step_id, str) and step_id in known_ids:
+            completed.add(step_id)
+            continue
+        index = payload.get("step_index")
+        if isinstance(index, int) and index in by_index:
+            completed.add(by_index[index])
+    return completed
+
+
+def _recalculate_progress(session: Session, row: PracticeSession) -> float:
+    """进度只由服务端按已完成步骤事件计算，前端仅展示返回值。"""
+    version = session.get(ToolVersion, row.tool_version_id)
+    steps = steps_of(version)
+    if not steps:
+        return float(row.completion_percent or 0)
+    completed = _completed_step_ids(session, row, steps)
+    percent = round(len(completed) / len(steps) * 100, 2)
+    row.completion_percent = Decimal(str(min(100.0, max(0.0, percent))))
+    return float(row.completion_percent)
+
+
+
 def _resolve_version(
     session: Session, tool: Tool, tool_version_public_id: str | None
 ) -> ToolVersion:
@@ -256,7 +325,7 @@ def apply_action(
     action: str,
     event_key: str | None = None,
     occurred_at: datetime | None = None,
-    completion_percent: Decimal | float | None = None,
+    completion_percent: Decimal | float | None = None,  # 兼容旧入参，进度改由服务端计算
 ) -> PracticeSession:
     """执行状态迁移动作；合法迁移写入事件，重复终态请求幂等返回。"""
     row = _require_session(session, user, session_public_id)
@@ -273,6 +342,17 @@ def apply_action(
             f"非法状态迁移：{current.value} -> {target.value}（动作 {action}）"
         )
 
+    # 完成前必须满足工具版本的完成条件：全部步骤已完成。
+    if action == "complete":
+        steps = steps_of(session.get(ToolVersion, row.tool_version_id))
+        if steps:
+            completed = _completed_step_ids(session, row, steps)
+            if len(completed) < len(steps):
+                raise PracticeStateError(
+                    f"还有 {len(steps) - len(completed)} 个步骤未完成，"
+                    "无法标记完成；如需提前结束请选择放弃"
+                )
+
     now = occurred_at or utcnow()
     if action == "start":
         row.started_at = now
@@ -282,10 +362,8 @@ def apply_action(
             row.duration_seconds = max(0, int((now - row.started_at).total_seconds()))
         else:
             row.duration_seconds = 0
-        if action == "complete":
-            row.completion_percent = Decimal("100.00")
-        elif completion_percent is not None:
-            row.completion_percent = Decimal(str(completion_percent))
+        # 进度以已完成步骤事件为准，不接受客户端直接指定百分比。
+        _recalculate_progress(session, row)
     row.status = target
     row.version += 1
     _append_event(session, row, policy.action_event(action), event_key)
@@ -306,10 +384,11 @@ def record_step(
     session_public_id: str,
     event_type: PracticeEventType | str,
     step_index: int | None = None,
+    step_id: str | None = None,
     event_key: str | None = None,
     payload: dict | None = None,
 ) -> PracticeSessionEvent:
-    """记录步骤事件（仅在会话进行中允许），用于过程可追溯。"""
+    """记录步骤事件（仅在会话进行中允许），并即时重算服务端进度。"""
     row = _require_session(session, user, session_public_id)
     if row.status != PracticeSessionStatus.IN_PROGRESS:
         raise PracticeStateError("只有进行中的会话才能记录步骤")
@@ -319,10 +398,26 @@ def record_step(
         PracticeEventType.STEP_COMPLETED,
     ):
         raise ValueError("步骤事件类型非法")
+    steps = steps_of(session.get(ToolVersion, row.tool_version_id))
     event_payload = dict(payload or {})
+    if step_index is not None and (step_index < 0 or (steps and step_index >= len(steps))):
+        raise ValueError("步骤序号超出工具版本范围")
+    if steps:
+        known_ids = {step["step_id"] for step in steps}
+        if step_id is not None:
+            if step_id not in known_ids:
+                raise ValueError("步骤不存在于当前工具版本")
+            event_payload["step_id"] = step_id
+        elif step_index is not None:
+            event_payload["step_id"] = steps[step_index]["step_id"]
+        else:
+            raise ValueError("步骤事件必须包含 step_id 或 step_index")
     if step_index is not None:
         event_payload["step_index"] = step_index
-    return _append_event(session, row, event_type_enum, event_key, event_payload)
+    event = _append_event(session, row, event_type_enum, event_key, event_payload)
+    _recalculate_progress(session, row)
+    session.flush()
+    return event
 
 
 def submit_feedback(

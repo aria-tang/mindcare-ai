@@ -121,6 +121,20 @@ export async function getMemorySettings(): Promise<MemorySettings> {
   return apiRequest<MemorySettings>("/api/v1/memory/settings");
 }
 
+export type ExtractionStatus = {
+  extraction_enabled: boolean;
+  consent_granted: boolean;
+  can_extract: boolean;
+  reason: string;
+  policy_version: string;
+  note: string;
+};
+
+/** 解释当前为何会/不会产生记忆候选，用于空状态与设置说明。 */
+export async function getExtractionStatus(): Promise<ExtractionStatus> {
+  return apiRequest<ExtractionStatus>("/api/v1/memory/extraction-status");
+}
+
 export async function updateMemorySettings(input: {
   extraction_enabled?: boolean;
   retrieval_enabled?: boolean;
