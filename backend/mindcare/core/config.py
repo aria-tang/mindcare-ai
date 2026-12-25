@@ -117,11 +117,33 @@ class Settings(BaseSettings):
     conversation_history_max_messages: int = 10
     conversation_history_max_chars: int = 4000
 
-    # Conversation Memory（阶段 6：规则式提取 + MySQL 关键词检索；Milvus 在阶段 7）
+    # Conversation Memory（MySQL 关键词 + Milvus 向量混合检索）
     memory_auto_save_normal: bool = True
     memory_retrieval_limit: int = 5
     memory_context_max_items: int = 3
     memory_summary_min_messages: int = 6
+    # 混合召回：关键词候选 × 倍率、向量 Top-K；Milvus/Embedding 不可用时自动降级为关键词
+    memory_hybrid_enabled: bool = True
+    memory_keyword_candidate_multiplier: int = 4
+    memory_vector_top_k: int = 20
+    # 相关性评分（初始实验参数，评估集就绪后继续校准）：
+    # score = 0.35 × keyword + 0.50 × vector + 0.10 × type + 0.05 × freshness
+    memory_score_weight_keyword: float = 0.35
+    memory_score_weight_vector: float = 0.50
+    memory_score_weight_type: float = 0.10
+    memory_score_weight_freshness: float = 0.05
+    # 注入门限：>= high 高相关注入；>= cautious 谨慎注入；< cautious 丢弃。
+    # 说明：keyword 权重仅 0.35，关键词单路候选理论上限 0.50，若沿用文档初值
+    # 0.80/0.65 会导致「关键词检索正常」与「Milvus 降级仍可召回」无法成立，
+    # 因此默认值按下调后的校准结果落地，可用环境变量覆盖。
+    memory_inject_high_threshold: float = 0.60
+    memory_inject_cautious_threshold: float = 0.40
+    # 证据门槛：至少一路信号足够强才允许进入注入，避免仅靠 type/freshness 基线
+    # 把无关记忆强行召回
+    memory_strong_keyword_threshold: float = 0.50
+    memory_strong_vector_threshold: float = 0.75
+    # 时效性半衰期（天）：越久未确认的记忆 freshness 越低
+    memory_freshness_half_life_days: int = 180
 
     # Tool Library / Recommendation（阶段 8：本地规则排序，不调用外部模型）
     tool_recommendation_limit: int = 3

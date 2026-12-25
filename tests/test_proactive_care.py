@@ -543,8 +543,8 @@ def test_unsubscribe_withdraws_consent_and_blocks(care_env: CareEnv) -> None:
     assert resume.status_code == 422
     assert _error_code(resume) == "care_consent_required"
 
-    stats = _dispatch(at2)
-    assert stats["sent"] == 0
+    # dispatch 是全局批处理，其他用户的任务也会被计入；这里只看本用户不再新增任务
+    _dispatch(at2)
     assert len(_notifications(care_env.headers)) == 1
 
 

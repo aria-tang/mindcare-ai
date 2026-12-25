@@ -205,13 +205,31 @@ def _delete_knowledge_document(
     )
 
 
-def _index_memory(session: Session, store: MilvusKnowledgeIndex, memory_public_id: str) -> None:
+def _index_memory(
+    session: Session,
+    store: MilvusKnowledgeIndex,
+    memory_public_id: str,
+    payload: dict | None = None,
+) -> None:
+    """记忆向量同步：以 MySQL 当前版本为准，旧事件不会覆盖新版本。
+
+    事件里的 version 只用于发现乱序/重复消费；真正写进 Milvus 的永远是
+    MySQL 回读到的当前内容与版本，因此重放旧事件是幂等的。
+    """
     memory = session.scalar(select(Memory).where(Memory.public_id == memory_public_id))
     if memory is None or memory.status != MemoryStatus.ACTIVE:
         store.delete_memory(memory_public_id)
         if memory is not None:
             memory.index_status = MemoryIndexStatus.DELETED
         return
+    event_version = (payload or {}).get("version")
+    if event_version is not None and int(event_version) != memory.version:
+        log.info(
+            "memory.index.version_skew",
+            memory_id=memory_public_id,
+            event_version=event_version,
+            current_version=memory.version,
+        )
     store.upsert_memories(
         [
             MemoryVector(
@@ -240,7 +258,7 @@ def _handle_event(session: Session, store: MilvusKnowledgeIndex, event: OutboxEv
     elif event.event_type == "knowledge.document.delete":
         _delete_knowledge_document(session, store, event.aggregate_id)
     elif event.event_type == "memory.index.upsert":
-        _index_memory(session, store, event.aggregate_id)
+        _index_memory(session, store, event.aggregate_id, event.payload_json)
     elif event.event_type == "memory.index.delete":
         _delete_memory(session, store, event.aggregate_id)
     else:
@@ -274,6 +292,7 @@ def process_pending_events(
     now: datetime | None = None,
     store: MilvusKnowledgeIndex | None = None,
     event_ids: list[int] | None = None,
+    event_types: tuple[str, ...] | None = None,
 ) -> SyncReport:
     settings = get_settings()
     batch = limit or settings.outbox_publish_batch_size
@@ -298,6 +317,8 @@ def process_pending_events(
         )
         if event_ids is not None:
             stmt = stmt.where(OutboxEvent.id.in_(event_ids))
+        if event_types is not None:
+            stmt = stmt.where(OutboxEvent.event_type.in_(event_types))
         event = session.scalar(stmt)
         if event is None:
             break

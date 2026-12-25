@@ -146,7 +146,8 @@ SSE 事件：`message_start` / `content_delta` / `citation` / `safety_notice` / 
 ## Conversation Memory（Step 8 / 阶段 6）
 
 长期记忆默认**关闭**，必须先授予授权再开启，配置项：`MEMORY_AUTO_SAVE_NORMAL` /
-`MEMORY_RETRIEVAL_LIMIT` / `MEMORY_CONTEXT_MAX_ITEMS` / `MEMORY_SUMMARY_MIN_MESSAGES`。
+`MEMORY_RETRIEVAL_LIMIT` / `MEMORY_CONTEXT_MAX_ITEMS` / `MEMORY_SUMMARY_MIN_MESSAGES`；
+混合检索参数见下文「混合检索」。
 
 - 授权：`GET/POST /api/v1/consents`（`long_term_memory`、`sensitive_memory` 为独立范围，
   记录追加不覆盖，状态取最后一次）。
@@ -159,10 +160,22 @@ SSE 事件：`message_start` / `content_delta` / `citation` / `safety_notice` / 
 - 摘要：`GET /api/v1/memory/summaries?conversation_id=`，含来源消息 `sequence` 列表。
 - 提取为本地规则（ADR-021）：只解析用户消息，普通偏好可自动保存；健康/联系方式/财务等敏感
   候选必须逐条确认，受限（自伤相关）候选不自动保存；未授权敏感范围时连候选都不落库。
-- 检索为 MySQL 结构化 + 关键词（严格按 `user_id`、`status=active`、有效期过滤），
-  结果写 `memory_access_logs`；检索失败只记日志，不阻断回复。
+- 检索为 MySQL 关键词 + Milvus 向量混合召回（`memory/application/*`）：
+  权限统一校验（授权/开关/敏感授权）→ 关键词候选 + 向量 Top-K → 按 Memory ID 合并去重 →
+  按 `user_id` 回查 MySQL 权威数据 → 状态/有效期/敏感性过滤 → 相关性评分与分级 →
+  低分丢弃 → 构建上下文；结果写 `memory_access_logs`，检索 Trace 写入
+  `memory_result.retrieval`（候选数、过滤原因、注入记忆与分数、降级原因）。
+- 评分：`0.35 × keyword + 0.50 × vector + 0.10 × type + 0.05 × freshness`；默认
+  `>= 0.60` 高相关、`>= 0.40` 谨慎注入、`< 0.40` 丢弃，另设证据门槛
+  （keyword ≥ 0.50 或 vector ≥ 0.75），避免弱相关仅靠 type/freshness 基线被注入。
+  参数可经 `MEMORY_SCORE_WEIGHT_*` / `MEMORY_INJECT_*_THRESHOLD` /
+  `MEMORY_STRONG_*_THRESHOLD` / `MEMORY_FRESHNESS_HALF_LIFE_DAYS` 覆盖，评估集见
+  `tests/test_memory_eval.py`。
+- 降级：Embedding/Milvus 异常时只跑关键词检索，权限检查不跳过；本轮告警
+  `memory_vector_degraded`。
 - 删除先阻断检索（`status=deleted`），并写 `outbox_events(memory.index.delete)`；
-  Milvus 索引同步与消费在阶段 7 接入（ADR-022）。
+  `mindcare.memory.publish_outbox` 每 30s 消费 `memory.index.upsert|delete`，写入/删除
+  Milvus 前先回读 MySQL 当前版本，因此重放/乱序旧事件不会覆盖新版本，失败按退避重试。
 - 回合结束时由 Worker 异步提取候选并刷新阶段摘要，失败不影响已完成的回复与终态。
 
 ## Knowledge 与 RAG（Step 9 / 阶段 7）

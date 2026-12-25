@@ -155,21 +155,22 @@ def plan_intent(state: AgentState) -> dict:
 
 
 def memory_retrieval(state: AgentState) -> dict:
-    """读取已授权长期记忆；故障降级为告警，不得假装记得用户历史。"""
+    """读取已授权长期记忆；故障降级为告警，不得假装记得用户历史。
+
+    检索状态（是否执行、向量是否降级、注入了哪些记忆与分数）写入
+    `memory_result.retrieval`，供排查「为什么这轮没记得」使用。
+    """
     started = time.monotonic()
     try:
         with SessionLocal() as session:
-            memories = memory_service.retrieve_for_turn(
+            outcome = memory_service.retrieve_with_trace(
                 session,
                 user_id=state["user_id"],
                 query=state["user_message"],
                 conversation_id=state["conversation_id"],
                 trace_id=state["trace_id"],
             )
-            block = memory_service.build_context_block(
-                memories, max_items=get_settings().memory_context_max_items
-            )
-            count = len(memories)
+            count = len(outcome.memories)
             session.commit()
     except Exception as exc:  # noqa: BLE001 - 记忆检索故障不得中断回复
         log.warning(
@@ -186,9 +187,22 @@ def memory_retrieval(state: AgentState) -> dict:
         "agent.node.memory_done",
         execution_id=state["execution_public_id"],
         count=count,
+        degraded=outcome.degraded,
         latency_ms=int((time.monotonic() - started) * 1000),
     )
-    return {"memory_result": {"block": block, "count": count, "degraded": False}}
+    result = {
+        "block": outcome.context_block,
+        "count": count,
+        "degraded": outcome.degraded,
+        "retrieval": outcome.trace,
+    }
+    if outcome.degraded:
+        # 向量不可用时仍返回关键词结果，但要让上层知道本轮召回能力已下降
+        return {
+            "memory_result": result,
+            "warnings": [{"code": "memory_vector_degraded", "reason": outcome.reason}],
+        }
+    return {"memory_result": result}
 
 
 def rag_retrieval(state: AgentState) -> dict:

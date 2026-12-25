@@ -22,6 +22,7 @@ celery_app = Celery(
         "mindcare.modules.conversation.tasks",
         "mindcare.modules.knowledge.tasks",
         "mindcare.modules.maintenance.tasks",
+        "mindcare.modules.memory.tasks",
     ],
 )
 
@@ -32,6 +33,7 @@ celery_app.conf.update(
         "mindcare.knowledge.ingest_version": {"queue": "indexing"},
         "mindcare.knowledge.publish_outbox": {"queue": "indexing"},
         "mindcare.knowledge.reconcile_index": {"queue": "indexing"},
+        "mindcare.memory.publish_outbox": {"queue": "indexing"},
         "mindcare.maintenance.purge_expired": {"queue": "maintenance"},
         "mindcare.care.dispatch_due": {"queue": "notification"},
     },
@@ -69,6 +71,12 @@ celery_app.conf.update(
             "task": "mindcare.knowledge.reconcile_index",
             "schedule": 3600.0,
             "options": {"queue": "indexing", "expires": 3000},
+        },
+        # 记忆索引 Outbox 消费者：30s 一次，只处理 memory.index.* 事件
+        "memory.publish-outbox": {
+            "task": "mindcare.memory.publish_outbox",
+            "schedule": 30.0,
+            "options": {"queue": "indexing", "expires": 25},
         },
         # 主动关怀调度：每分钟一次（展开定时计划、对账卡住任务、投递到期任务）；
         # expires 略小于间隔，避免积压后补跑一堆已过期调度

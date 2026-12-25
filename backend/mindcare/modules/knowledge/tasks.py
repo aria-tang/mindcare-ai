@@ -12,9 +12,11 @@ from __future__ import annotations
 
 from mindcare.core.celery_app import celery_app
 from mindcare.core.logging import get_logger
+from mindcare.infrastructure.db.session import SessionLocal
 from mindcare.modules.knowledge.application.index_sync import (
-    execute_pending_events,
+    KNOWLEDGE_EVENTS,
     execute_reconcile,
+    process_pending_events,
 )
 from mindcare.modules.knowledge.application.ingestion import execute_ingestion_job
 
@@ -28,15 +30,21 @@ def ingest_version(job_public_id: str) -> str:
 
 @celery_app.task(name="mindcare.knowledge.publish_outbox")
 def publish_outbox() -> dict:
-    published, failed, dead_letter = execute_pending_events()
-    if dead_letter:
+    """只消费知识索引事件；记忆事件由 `memory.publish_outbox` 独立消费。"""
+    with SessionLocal() as session:
+        report = process_pending_events(session, event_types=KNOWLEDGE_EVENTS)
+    if report.dead_letter:
         log.error(
             "knowledge.outbox.dead_letter_batch",
-            published=published,
-            failed=failed,
-            dead_letter=dead_letter,
+            published=report.published,
+            failed=report.failed,
+            dead_letter=report.dead_letter,
         )
-    return {"published": published, "failed": failed, "dead_letter": dead_letter}
+    return {
+        "published": report.published,
+        "failed": report.failed,
+        "dead_letter": report.dead_letter,
+    }
 
 
 @celery_app.task(name="mindcare.knowledge.reconcile_index")

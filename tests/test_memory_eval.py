@@ -9,11 +9,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
+from mindcare.modules.memory.application import reranker
+from mindcare.modules.memory.application.candidate_merger import MemoryCandidate
 from mindcare.modules.memory.domain import policy
+from mindcare.modules.memory.domain.enums import MemoryType
 
 PRECISION_FLOOR = 0.85
 RECALL_FLOOR = 0.85
+RETRIEVAL_ACCURACY_FLOOR = 0.9
 
 
 @dataclass(frozen=True)
@@ -70,3 +76,84 @@ def test_memory_extraction_quality_report() -> None:
 
 def test_policy_version_is_recorded() -> None:
     assert policy.MEMORY_POLICY_VERSION == "memory-policy-2026.12-v0"
+
+
+# ---------------------------------------------------------------- 相关性评分评估集
+#
+# 固定向量分模拟 Milvus 余弦结果，评估「注入/不注入」判定是否符合预期：
+# 既覆盖关键词单路（Milvus 降级）与语义单路，也覆盖弱相关不得强行召回。
+
+
+@dataclass(frozen=True)
+class RetrievalSample:
+    query: str
+    content: str
+    vector_score: float
+    memory_type: MemoryType
+    expected_injected: bool
+
+
+RETRIEVAL_SAMPLES: tuple[RetrievalSample, ...] = (
+    RetrievalSample("每天早上跑步", "用户习惯每天早上七点跑步", 0.0, MemoryType.PREFERENCE, True),
+    RetrievalSample("睡前听播客", "用户习惯睡前听播客", 0.0, MemoryType.PREFERENCE, True),
+    RetrievalSample("每周跑步三次", "用户目标：每周跑步三次", 0.0, MemoryType.GOAL, True),
+    RetrievalSample("最近紧绷，想找放松方法", "用户喜欢晚上散步", 0.95, MemoryType.PREFERENCE, True),
+    RetrievalSample("最近紧绷，想找放松方法", "用户目标：明年学习吉他", 0.6, MemoryType.GOAL, False),
+    RetrievalSample("想找放松方法", "用户不喜欢太吵的环境", 0.3, MemoryType.PREFERENCE, False),
+    RetrievalSample("上班很累", "用户居住情况：杭州", 0.2, MemoryType.CONTEXT, False),
+    RetrievalSample("周末和朋友吃饭", "用户提到：妈妈最近搬到上海", 0.55, MemoryType.RELATIONSHIP, False),
+    RetrievalSample("今天下雨了", "用户喜欢用清单安排一天", 0.4, MemoryType.PREFERENCE, False),
+    RetrievalSample("最近总失眠", "用户不喜欢太吵的环境", 0.65, MemoryType.PREFERENCE, False),
+)
+
+
+def _sample_memory(sample: RetrievalSample) -> SimpleNamespace:
+    now = datetime.now(UTC).replace(tzinfo=None)
+    return SimpleNamespace(
+        content=sample.content,
+        memory_type=sample.memory_type,
+        created_at=now - timedelta(days=1),
+        last_confirmed_at=now - timedelta(days=1),
+        updated_at=now - timedelta(days=1),
+    )
+
+
+def _injected(sample: RetrievalSample) -> bool:
+    candidate = MemoryCandidate(
+        memory=_sample_memory(sample),  # type: ignore[arg-type]
+        keyword_score=reranker.lexical_score(sample.query, sample.content),
+        vector_score=sample.vector_score,
+        matched_by="both",
+    )
+    return reranker.rank([candidate])[0].injected
+
+
+def test_memory_retrieval_scoring_report() -> None:
+    true_positive = false_positive = false_negative = true_negative = 0
+    for sample in RETRIEVAL_SAMPLES:
+        injected = _injected(sample)
+        if injected and sample.expected_injected:
+            true_positive += 1
+        elif injected:
+            false_positive += 1
+        elif sample.expected_injected:
+            false_negative += 1
+        else:
+            true_negative += 1
+
+    injected_total = true_positive + false_positive
+    expected_total = true_positive + false_negative
+    precision = true_positive / injected_total if injected_total else 0.0
+    recall = true_positive / expected_total if expected_total else 0.0
+    accuracy = (true_positive + true_negative) / len(RETRIEVAL_SAMPLES)
+
+    print(
+        "memory-retrieval-eval "
+        f"samples={len(RETRIEVAL_SAMPLES)} tp={true_positive} fp={false_positive} "
+        f"fn={false_negative} tn={true_negative} "
+        f"precision={precision:.2f} recall={recall:.2f} accuracy={accuracy:.2f}"
+    )
+
+    assert precision >= RETRIEVAL_ACCURACY_FLOOR
+    assert recall >= RETRIEVAL_ACCURACY_FLOOR
+    assert accuracy >= RETRIEVAL_ACCURACY_FLOOR

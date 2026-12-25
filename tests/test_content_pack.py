@@ -50,6 +50,7 @@ from mindcare.modules.tools.infrastructure.models import (
     Tool,
     ToolCategory,
     ToolRecommendation,
+    ToolVersion,
 )
 from mindcare.shared.utils.ids import new_uuid
 
@@ -395,6 +396,18 @@ def test_imported_tool_is_recommendable_and_collects_feedback() -> None:
             practice_service.apply_action(
                 session, user, session_public_id=practice.public_id, action="start"
             )
+            # 完成态需要全部步骤事件（服务端按步骤事件计算进度）
+            steps = practice_service.steps_of(
+                session.get(ToolVersion, practice.tool_version_id)
+            )
+            for step in steps:
+                practice_service.record_step(
+                    session,
+                    user,
+                    session_public_id=practice.public_id,
+                    event_type="STEP_COMPLETED",
+                    step_id=step["step_id"],
+                )
             practice_service.apply_action(
                 session, user, session_public_id=practice.public_id, action="complete"
             )

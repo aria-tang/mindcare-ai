@@ -10,9 +10,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -25,6 +27,13 @@ from mindcare.modules.conversation.domain.enums import MessageRole, MessageStatu
 from mindcare.modules.conversation.infrastructure.models import Conversation, Message
 from mindcare.modules.identity.infrastructure.models import User
 from mindcare.modules.identity.infrastructure.repository import ForbiddenError, NotFoundError
+from mindcare.modules.memory.application import (
+    candidate_merger,
+    context_builder,
+    reranker,
+    vector_retriever,
+)
+from mindcare.modules.memory.application import permission as memory_permission
 from mindcare.modules.memory.domain import policy
 from mindcare.modules.memory.domain.enums import (
     ActorType,
@@ -731,45 +740,135 @@ def _ensure_version(memory: Memory, expected_version: int) -> None:
 # ---------------------------------------------------------------- 检索与上下文
 
 
-def retrieve_for_turn(
+@dataclass
+class MemoryRetrievalOutcome:
+    """一次混合检索的结果与可解释 Trace（不包含向量与正文以外的内部信号）。"""
+
+    memories: list[Memory]
+    context_block: str | None
+    degraded: bool
+    reason: str
+    trace: dict = field(default_factory=dict)
+
+
+def retrieve_with_trace(
     session: Session,
     *,
     user_id: int,
     query: str,
     conversation_id: int | None = None,
     trace_id: str | None = None,
-) -> list[Memory]:
-    """按用户隔离的关键词检索；关闭记忆或未授权时返回空。"""
-    if not retrieval_allowed(session, user_id):
-        return []
-    tokens = policy.keywords(query)
-    if not tokens:
-        return []
+    store: Any = None,
+) -> MemoryRetrievalOutcome:
+    """混合检索入口：权限 -> 关键词 + 向量 -> 合并去重 -> 回查 -> 过滤 -> 评分 -> 注入。
+
+    MySQL 是记忆事实唯一权威源：
+      - 向量命中必须按当前用户回查 MySQL，回查不到的一律丢弃；
+      - 每条候选都要再过一次权限/敏感性/状态/有效期校验；
+      - Embedding/Milvus 故障时降级为关键词检索，但权限检查不会跳过。
+    """
+    started = time.perf_counter()
+    settings = get_settings()
+    normalized = (query or "").strip()
+    limit = max(settings.memory_retrieval_limit, 1)
+    permission = memory_permission.evaluate(session, user_id)
+    trace: dict[str, Any] = {
+        "trace_id": trace_id,
+        "permission_allowed": permission.allowed,
+        "permission_reason": permission.reason,
+        "keyword_candidates": 0,
+        "vector_candidates": 0,
+        "merged_candidates": 0,
+        "filtered": [],
+        "low_score_dropped": 0,
+        "injected": [],
+        "vector_degraded": False,
+        "vector_reason": None,
+        "latency_ms": 0,
+    }
+
+    if not permission.allowed:
+        trace["latency_ms"] = int((time.perf_counter() - started) * 1000)
+        return MemoryRetrievalOutcome(
+            memories=[],
+            context_block=None,
+            degraded=False,
+            reason=permission.reason,
+            trace=trace,
+        )
+    if not normalized:
+        trace["latency_ms"] = int((time.perf_counter() - started) * 1000)
+        return MemoryRetrievalOutcome(
+            memories=[], context_block=None, degraded=False, reason="empty_query", trace=trace
+        )
 
     now = utcnow()
-    limit = max(get_settings().memory_retrieval_limit, 1)
-    rows = list(
-        session.scalars(
-            select(Memory)
-            .where(
-                Memory.user_id == user_id,
-                Memory.status == MemoryStatus.ACTIVE,
-                or_(Memory.valid_until.is_(None), Memory.valid_until > now),
-                or_(*[Memory.content.like(f"%{token}%") for token in tokens]),
-            )
-            .order_by(Memory.updated_at.desc())
-            .limit(limit * 4)
-        ).all()
-    )
-    if not rows:
-        return []
+    tokens = policy.keywords(normalized)
+    keyword_scores: dict[str, float] = {}
+    memories: dict[str, Memory] = {}
+    if tokens:
+        rows = list(
+            session.scalars(
+                select(Memory)
+                .where(
+                    Memory.user_id == user_id,
+                    Memory.status == MemoryStatus.ACTIVE,
+                    or_(Memory.valid_until.is_(None), Memory.valid_until > now),
+                    or_(*[Memory.content.like(f"%{token}%") for token in tokens]),
+                )
+                .order_by(Memory.updated_at.desc())
+                .limit(limit * max(1, settings.memory_keyword_candidate_multiplier))
+            ).all()
+        )
+        for row in rows:
+            memories[row.public_id] = row
+            keyword_scores[row.public_id] = reranker.lexical_score(normalized, row.content)
+    trace["keyword_candidates"] = len(keyword_scores)
 
-    rows.sort(key=lambda item: sum(1 for token in tokens if token in item.content), reverse=True)
-    selected = rows[:limit]
-    for memory in selected:
+    vector_scores: dict[str, float] = {}
+    if settings.memory_hybrid_enabled:
+        recalled = vector_retriever.recall(
+            user_id=user_id,
+            query=normalized,
+            limit=settings.memory_vector_top_k,
+            store=store,
+        )
+        vector_scores = {hit.memory_public_id: hit.score for hit in recalled.hits}
+        trace["vector_candidates"] = len(vector_scores)
+        trace["vector_degraded"] = recalled.degraded
+        trace["vector_reason"] = recalled.reason
+
+    # 向量命中必须回查 MySQL（按当前用户隔离，不信任 Milvus 元数据）
+    missing_ids = [memory_id for memory_id in vector_scores if memory_id not in memories]
+    if missing_ids:
+        for row in session.scalars(
+            select(Memory).where(
+                Memory.user_id == user_id, Memory.public_id.in_(missing_ids)
+            )
+        ).all():
+            memories[row.public_id] = row
+
+    candidates = candidate_merger.merge(keyword_scores, vector_scores, memories)
+    trace["merged_candidates"] = len(candidates)
+
+    permitted = []
+    filtered: list[dict[str, str]] = []
+    for candidate in candidates:
+        allowed, reason = memory_permission.memory_allowed(permission, candidate.memory, now=now)
+        if allowed:
+            permitted.append(candidate)
+        else:
+            filtered.append({"memory_id": candidate.memory.public_id, "reason": reason})
+    trace["filtered"] = filtered[:10]
+
+    ranked = reranker.rank(permitted, now=now)
+    trace["low_score_dropped"] = sum(1 for item in ranked if not item.injected)
+    injected = [item for item in ranked if item.injected][:limit]
+
+    for item in injected:
         session.add(
             MemoryAccessLog(
-                memory_id=memory.id,
+                memory_id=item.memory.id,
                 user_id=user_id,
                 conversation_id=conversation_id,
                 access_type=MemoryAccessType.RETRIEVAL.value,
@@ -777,13 +876,58 @@ def retrieve_for_turn(
             )
         )
     session.flush()
+
+    trace["injected"] = [
+        {
+            "memory_id": item.memory.public_id,
+            "score": item.score,
+            "tier": item.tier,
+            "matched_by": item.matched_by,
+        }
+        for item in injected
+    ]
+    trace["latency_ms"] = int((time.perf_counter() - started) * 1000)
     log.info(
-        "memory.retrieval.completed",
+        "memory.retrieval.hybrid",
         user_id=user_id,
-        result_count=len(selected),
+        keyword_candidates=trace["keyword_candidates"],
+        vector_candidates=trace["vector_candidates"],
+        merged=trace["merged_candidates"],
+        filtered=len(filtered),
+        injected=len(injected),
+        vector_degraded=trace["vector_degraded"],
         trace_id=trace_id,
     )
-    return selected
+    return MemoryRetrievalOutcome(
+        memories=[item.memory for item in injected],
+        context_block=context_builder.build_block(
+            injected, max_items=settings.memory_context_max_items
+        ),
+        degraded=bool(trace["vector_degraded"]),
+        reason="degraded_keyword_only" if trace["vector_degraded"] else "ok",
+        trace=trace,
+    )
+
+
+def retrieve_for_turn(
+    session: Session,
+    *,
+    user_id: int,
+    query: str,
+    conversation_id: int | None = None,
+    trace_id: str | None = None,
+    store: Any = None,
+) -> list[Memory]:
+    """按用户隔离的混合检索；关闭记忆或未授权时返回空。"""
+    outcome = retrieve_with_trace(
+        session,
+        user_id=user_id,
+        query=query,
+        conversation_id=conversation_id,
+        trace_id=trace_id,
+        store=store,
+    )
+    return outcome.memories
 
 
 def build_context_block(memories: list[Memory], *, max_items: int) -> str | None:
@@ -792,10 +936,7 @@ def build_context_block(memories: list[Memory], *, max_items: int) -> str | None
         return None
     items = memories[: max(1, max_items)]
     lines = [f"- {item.content}" for item in items]
-    return (
-        "以下是用户已确认并授权使用的长期记忆，仅作为理解背景；"
-        "不要逐条复述，也不得当作临床结论：\n" + "\n".join(lines)
-    )
+    return context_builder.CONTEXT_INSTRUCTION + "\n" + "\n".join(lines)
 
 
 # ---------------------------------------------------------------- 阶段摘要
