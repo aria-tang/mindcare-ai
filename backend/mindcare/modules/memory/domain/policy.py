@@ -28,38 +28,44 @@ _SENTENCE_SPLIT = re.compile(r"[。！？!?；;\n]+")
 _SPACE = re.compile(r"\s+")
 _CJK = re.compile(r"[\u4e00-\u9fff]")
 
+# 主语与谓语之间常插入时间/程度副词（"我最近喜欢…""我很喜欢…"），
+# 只写死「我喜欢」会漏掉绝大多数真实表达，因此单独抽出来做可选片段。
+_LEAD_ADVERBS = r"(?:最近|现在|目前|平时|一直|以前|后来|这阵子)?"
+_DEGREE_ADVERBS = r"(?:很|更|最|比较|挺|蛮|真的|特别|超|有点儿)?"
+_OBJECT = r"(?P<obj>[^，,。！？!?；;\n]{2,40})"
+
 # 提取规则：只命中用户明确的第一人称陈述
 _EXTRACTION_RULES: tuple[tuple[MemoryType, re.Pattern[str], str], ...] = (
     (
         MemoryType.PREFERENCE,
-        re.compile(r"我(?:更|最)?喜欢(?P<obj>[^，。！？!?；;\n]{2,40})"),
+        re.compile(r"我" + _LEAD_ADVERBS + _DEGREE_ADVERBS + r"喜欢" + _OBJECT),
         "用户喜欢{obj}",
     ),
     (
         MemoryType.PREFERENCE,
-        re.compile(r"我(?:不喜欢|讨厌|受不了)(?P<obj>[^，。！？!?；;\n]{2,40})"),
+        re.compile(r"我" + _LEAD_ADVERBS + r"(?:不喜欢|讨厌|受不了)" + _OBJECT),
         "用户不喜欢{obj}",
     ),
     (
         MemoryType.PREFERENCE,
-        re.compile(r"我(?:习惯|通常)(?P<obj>[^，。！？!?；;\n]{2,40})"),
+        re.compile(r"我" + _LEAD_ADVERBS + r"(?:习惯|通常|总是)" + _OBJECT),
         "用户习惯{obj}",
     ),
     (
         MemoryType.GOAL,
-        re.compile(r"(?:我的目标|我计划|我打算)(?:是)?(?P<obj>[^，。！？!?；;\n]{2,40})"),
+        re.compile(r"(?:我的目标|我计划|我打算)(?:是)?(?P<obj>[^，,。！？!?；;\n]{2,40})"),
         "用户目标：{obj}",
     ),
     (
         MemoryType.CONTEXT,
-        re.compile(r"我(?:住在|居住在|搬到)(?P<obj>[^，。！？!?；;\n]{2,30})"),
+        re.compile(r"我(?:住在|居住在|搬到)(?P<obj>[^，,。！？!?；;\n]{2,30})"),
         "用户居住情况：{obj}",
     ),
     (
         MemoryType.RELATIONSHIP,
         re.compile(
             r"我的(?P<obj>(?:妈妈|爸爸|母亲|父亲|伴侣|丈夫|妻子|女儿|儿子|同事|朋友)"
-            r"[^，。！？!?；;\n]{0,30})"
+            r"[^，,。！？!?；;\n]{0,30})"
         ),
         "用户提到：{obj}",
     ),

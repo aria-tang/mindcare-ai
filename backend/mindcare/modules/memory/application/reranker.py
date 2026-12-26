@@ -1,8 +1,9 @@
 """记忆相关性评分与分级（初始实验参数，评估集就绪后继续校准）。
 
 score = 0.35 × keyword + 0.50 × vector + 0.10 × type + 0.05 × freshness
+（向量信号缺失时按剩余权重归一化，避免降级后分数被 0.50 上限压死）
 
-  - keyword：查询词面与记忆正文的匹配度（字符覆盖 + 关键词命中）；
+  - keyword：查询词面与记忆正文（含来源证据摘录）的匹配度（字符覆盖 + 关键词命中）；
   - vector：Milvus 余弦相似度（已夹到 [0, 1]）；
   - type：记忆分类先验（偏好/目标通常是稳定的长期背景）；
   - freshness：距最近确认时间的指数衰减，越久越不确定；
@@ -100,12 +101,18 @@ def score_of(candidate: MemoryCandidate, *, now: datetime) -> RankedMemory:
     freshness_value = freshness_score(
         candidate.memory, now=now, half_life_days=settings.memory_freshness_half_life_days
     )
-    score = (
-        settings.memory_score_weight_keyword * candidate.keyword_score
-        + settings.memory_score_weight_vector * candidate.vector_score
-        + settings.memory_score_weight_type * type_value
-        + settings.memory_score_weight_freshness * freshness_value
-    )
+    # 向量信号缺失（Milvus/Embedding 不可用或记忆尚未建索引）时不参与融合，
+    # 权重在剩余信号上归一化：否则关键词单路上限只有 0.35，降级时的真实召回
+    # 会被门限直接丢弃，表现为「明明有共同说法却永远想不起来」。
+    weighted: list[tuple[float, float]] = [
+        (settings.memory_score_weight_keyword, candidate.keyword_score)
+    ]
+    if candidate.vector_score > 0.0:
+        weighted.append((settings.memory_score_weight_vector, candidate.vector_score))
+    weighted.append((settings.memory_score_weight_type, type_value))
+    weighted.append((settings.memory_score_weight_freshness, freshness_value))
+    total_weight = sum(weight for weight, _ in weighted) or 1.0
+    score = sum(weight * value for weight, value in weighted) / total_weight
     strong = (
         candidate.keyword_score >= settings.memory_strong_keyword_threshold
         or candidate.vector_score >= settings.memory_strong_vector_threshold

@@ -133,14 +133,15 @@ class Settings(BaseSettings):
     memory_score_weight_type: float = 0.10
     memory_score_weight_freshness: float = 0.05
     # 注入门限：>= high 高相关注入；>= cautious 谨慎注入；< cautious 丢弃。
-    # 说明：keyword 权重仅 0.35，关键词单路候选理论上限 0.50，若沿用文档初值
-    # 0.80/0.65 会导致「关键词检索正常」与「Milvus 降级仍可召回」无法成立，
-    # 因此默认值按下调后的校准结果落地，可用环境变量覆盖。
+    # 说明：keyword 权重仅 0.35，关键词单路候选理论上限 0.50；向量不可用时
+    # reranker 会按剩余信号归一化权重，避免「Milvus 降级仍可召回」失效。
+    # 证据门槛的关键词阈值取 0.45：记忆正文是模板化改写（"用户喜欢…"），
+    # 真实表述（"最近…感到…"）词面覆盖率天然偏低，0.50 会漏掉正常改写。
     memory_inject_high_threshold: float = 0.60
     memory_inject_cautious_threshold: float = 0.40
     # 证据门槛：至少一路信号足够强才允许进入注入，避免仅靠 type/freshness 基线
     # 把无关记忆强行召回
-    memory_strong_keyword_threshold: float = 0.50
+    memory_strong_keyword_threshold: float = 0.45
     memory_strong_vector_threshold: float = 0.75
     # 时效性半衰期（天）：越久未确认的记忆 freshness 越低
     memory_freshness_half_life_days: int = 180

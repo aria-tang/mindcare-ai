@@ -92,6 +92,12 @@ def test_extract_candidates_from_user_statements() -> None:
     assert (MemoryType.PREFERENCE, "用户喜欢用清单安排一天") in contents
     assert (MemoryType.GOAL, "用户目标：明年学习吉他") in contents
 
+    # 主语与谓语之间带时间/程度副词的真实表述必须能提取
+    recent = policy.extract_candidates("我最近喜欢晚上散步,这让我感到放松")
+    assert [(item.memory_type, item.content) for item in recent] == [
+        (MemoryType.PREFERENCE, "用户喜欢晚上散步")
+    ]
+
     assert policy.extract_candidates("今天上班有点累，想找人聊聊") == []
     assert policy.extract_candidates("帮我把这句话翻译成英文") == []
 
@@ -238,9 +244,26 @@ def test_enabling_memory_requires_consent(accounts: list[str]) -> None:
     assert settings["consent_granted"] is True
 
 
-def test_memory_disabled_by_default_writes_nothing(accounts: list[str]) -> None:
+def test_consent_grant_enables_memory_by_default(accounts: list[str]) -> None:
+    """授予长期记忆授权即默认开启提取与检索：不需要再手动找两个开关。"""
+    headers, _ = _new_account(accounts)
+    _grant(headers, "long_term_memory")
+
+    settings = _data(client.get("/api/v1/memory/settings", headers=headers))
+    assert settings["consent_granted"] is True
+    assert settings["extraction_enabled"] is True
+    assert settings["retrieval_enabled"] is True
+
+
+def test_memory_switches_off_writes_nothing(accounts: list[str]) -> None:
     headers, identifier = _new_account(accounts)
     _grant(headers, "long_term_memory")
+    resp = client.patch(
+        "/api/v1/memory/settings",
+        headers=headers,
+        json={"extraction_enabled": False, "retrieval_enabled": False},
+    )
+    assert resp.status_code == 200, resp.text
     conversation = _create_conversation(headers)
 
     _send(headers, conversation, "我习惯每天早上七点跑步")
@@ -302,6 +325,31 @@ def test_normal_preference_auto_saved_and_retrievable(accounts: list[str]) -> No
         assert memory_service.retrieve_for_turn(
             session, user_id=user_id, query="每天早上跑步"
         ) == []
+
+
+def test_relaxation_preference_is_recalled_in_new_conversation(accounts: list[str]) -> None:
+    """复现报告场景：先说「最近喜欢晚上散步…放松」，新会话说「很紧绷」应召回该偏好。
+
+    向量服务不可用时也必须能召回：记忆正文是模板化改写，召回同时匹配
+    来源证据摘录（用户原话），否则换个说法就再也找不到这条记忆。
+    """
+    headers, identifier = _new_account(accounts)
+    _grant(headers, "long_term_memory")
+    first = _create_conversation(headers)
+    _send(headers, first, "我最近喜欢晚上散步,这让我感到放松")
+
+    items = _active(headers)
+    assert [(item["content"], item["category"]) for item in items] == [
+        ("用户喜欢晚上散步", "preference")
+    ]
+
+    user_id = _user_id(identifier)
+    with SessionLocal() as session:
+        found = memory_service.retrieve_for_turn(
+            session, user_id=user_id, query="最近感到很紧绷"
+        )
+        assert [item.content for item in found] == ["用户喜欢晚上散步"]
+        session.commit()
 
 
 def test_user_correction_bumps_version(accounts: list[str]) -> None:

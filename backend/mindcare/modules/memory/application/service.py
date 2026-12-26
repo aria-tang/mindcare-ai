@@ -31,6 +31,7 @@ from mindcare.modules.memory.application import (
     candidate_merger,
     context_builder,
     reranker,
+    switches,
     vector_retriever,
 )
 from mindcare.modules.memory.application import permission as memory_permission
@@ -94,10 +95,10 @@ def _settings_row(session: Session, user_id: int) -> MemorySetting | None:
 
 
 def state_of(session: Session, user: User) -> MemoryState:
-    row = _settings_row(session, user.id)
+    extraction_enabled, retrieval_enabled = switches.resolve(session, user.id)
     return MemoryState(
-        extraction_enabled=bool(row and row.extraction_enabled),
-        retrieval_enabled=bool(row and row.retrieval_enabled),
+        extraction_enabled=extraction_enabled,
+        retrieval_enabled=retrieval_enabled,
         consent_granted=consent_service.is_granted(
             session, user.id, ConsentType.LONG_TERM_MEMORY
         ),
@@ -108,15 +109,15 @@ def state_of(session: Session, user: User) -> MemoryState:
 
 
 def extraction_allowed(session: Session, user_id: int) -> bool:
-    row = _settings_row(session, user_id)
-    if not row or not row.extraction_enabled:
+    extraction_enabled, _ = switches.resolve(session, user_id)
+    if not extraction_enabled:
         return False
     return consent_service.is_granted(session, user_id, ConsentType.LONG_TERM_MEMORY)
 
 
 def retrieval_allowed(session: Session, user_id: int) -> bool:
-    row = _settings_row(session, user_id)
-    if not row or not row.retrieval_enabled:
+    _, retrieval_enabled = switches.resolve(session, user_id)
+    if not retrieval_enabled:
         return False
     return consent_service.is_granted(session, user_id, ConsentType.LONG_TERM_MEMORY)
 
@@ -751,6 +752,25 @@ class MemoryRetrievalOutcome:
     trace: dict = field(default_factory=dict)
 
 
+def _evidence_excerpts(session: Session, memory_ids: list[int]) -> dict[int, str]:
+    """读取每条记忆最近一条来源证据摘录（用于召回与词面评分）。"""
+    if not memory_ids:
+        return {}
+    rows = session.execute(
+        select(MemorySource.memory_id, MemorySource.evidence_excerpt)
+        .where(
+            MemorySource.memory_id.in_(memory_ids),
+            MemorySource.evidence_excerpt.is_not(None),
+        )
+        .order_by(MemorySource.id.desc())
+    ).all()
+    excerpts: dict[int, str] = {}
+    for memory_id, excerpt in rows:
+        if excerpt and memory_id not in excerpts:
+            excerpts[memory_id] = excerpt
+    return excerpts
+
+
 def retrieve_with_trace(
     session: Session,
     *,
@@ -807,6 +827,18 @@ def retrieve_with_trace(
     keyword_scores: dict[str, float] = {}
     memories: dict[str, Memory] = {}
     if tokens:
+        content_match = or_(*[Memory.content.like(f"%{token}%") for token in tokens])
+        # 记忆正文是模板化改写（"用户喜欢…"），会丢掉原始措辞（"最近…感到放松"）。
+        # 召回同时匹配来源证据摘录，否则用户换个说法就再也找不到这条记忆。
+        excerpt_match = select(MemorySource.memory_id).where(
+            MemorySource.evidence_excerpt.is_not(None),
+            or_(
+                *[
+                    MemorySource.evidence_excerpt.like(f"%{token}%")
+                    for token in tokens
+                ]
+            ),
+        )
         rows = list(
             session.scalars(
                 select(Memory)
@@ -814,15 +846,19 @@ def retrieve_with_trace(
                     Memory.user_id == user_id,
                     Memory.status == MemoryStatus.ACTIVE,
                     or_(Memory.valid_until.is_(None), Memory.valid_until > now),
-                    or_(*[Memory.content.like(f"%{token}%") for token in tokens]),
+                    or_(content_match, Memory.id.in_(excerpt_match)),
                 )
                 .order_by(Memory.updated_at.desc())
                 .limit(limit * max(1, settings.memory_keyword_candidate_multiplier))
             ).all()
         )
+        excerpts = _evidence_excerpts(session, [row.id for row in rows])
         for row in rows:
             memories[row.public_id] = row
-            keyword_scores[row.public_id] = reranker.lexical_score(normalized, row.content)
+            keyword_scores[row.public_id] = max(
+                reranker.lexical_score(normalized, row.content),
+                reranker.lexical_score(normalized, excerpts.get(row.id, "")),
+            )
     trace["keyword_candidates"] = len(keyword_scores)
 
     vector_scores: dict[str, float] = {}

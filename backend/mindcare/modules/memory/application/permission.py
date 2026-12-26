@@ -13,13 +13,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from mindcare.modules.consent.application import service as consent_service
 from mindcare.modules.consent.domain.enums import ConsentType
+from mindcare.modules.memory.application import switches
 from mindcare.modules.memory.domain.enums import MemorySensitivity, MemoryStatus
-from mindcare.modules.memory.infrastructure.models import Memory, MemorySetting
+from mindcare.modules.memory.infrastructure.models import Memory
 
 REASON_ALLOWED = "allowed"
 REASON_CONSENT_MISSING = "consent_missing"
@@ -48,8 +48,7 @@ class RetrievalPermission:
 
 def evaluate(session: Session, user_id: int) -> RetrievalPermission:
     """读取长期记忆授权、检索开关与敏感记忆授权。"""
-    row = session.scalar(select(MemorySetting).where(MemorySetting.user_id == user_id))
-    retrieval_enabled = bool(row and row.retrieval_enabled)
+    _, retrieval_enabled = switches.resolve(session, user_id)
     consent_granted = consent_service.is_granted(
         session, user_id, ConsentType.LONG_TERM_MEMORY
     )

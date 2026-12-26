@@ -11,6 +11,7 @@ from mindcare.modules.consent.application import service as consent_service
 from mindcare.modules.consent.domain.enums import ConsentAction, ConsentType
 from mindcare.modules.identity.api.deps import current_user, db_session
 from mindcare.modules.identity.infrastructure.models import User
+from mindcare.modules.memory.application import switches as memory_switches
 
 router = APIRouter(prefix="/api/v1", tags=["consent"])
 
@@ -69,6 +70,11 @@ def record_my_consent(
     # 撤回主动关怀授权必须立即阻断：取消排队任务并暂停计划（阶段 10）。
     if payload.action == ConsentAction.WITHDRAW:
         care_service.on_consent_withdrawn(session, user.id, payload.consent_type)
+    # 长期记忆授权与记忆开关联动：授权即默认开启提取与检索，撤回即全部关闭。
+    if payload.consent_type == ConsentType.LONG_TERM_MEMORY:
+        memory_switches.sync_with_consent(
+            session, user.id, granted=payload.action == ConsentAction.GRANT
+        )
     session.commit()
     current = consent_service.status_of(session, user.id, payload.consent_type)
     return ConsentOut(
