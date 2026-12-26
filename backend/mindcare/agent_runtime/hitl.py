@@ -240,9 +240,12 @@ def decide(
         session.commit()
         # 拒绝也恢复线程，让图正常收尾（不执行任何副作用）
         try:
-            _resume(row, "reject")
+            rejected_state = _resume(row, "reject")
         except HitlStateUnavailable:
+            rejected_state = None
             log.warning("hitl.resume_unavailable", action_id=row.public_id, decision="reject")
+        # 中断那一轮只推了确认卡片；恢复后生成的回复必须回写到同一条助手消息
+        _emit_reply(execution.public_id, rejected_state)
         with SessionLocal() as writer:
             stored = writer.scalar(
                 select(PendingAction).where(PendingAction.id == row.id)
@@ -275,6 +278,9 @@ def decide(
                 writer.commit()
         raise
 
+    # 恢复后模型生成的回复写入原助手消息（中断轮无正文），保证用户能看到结果
+    _emit_reply(execution.public_id, final_state)
+
     outcome = (final_state.get("capability_result") or {}) if final_state else {}
     ok = str(outcome.get("outcome") or "") == "succeeded"
     with SessionLocal() as writer:
@@ -300,6 +306,23 @@ def _resume(row: PendingAction, decision: str) -> AgentState:
     from mindcare.agent_runtime.graph import resume_turn
 
     return resume_turn(thread_id=row.thread_id, decision=decision)
+
+
+def _emit_reply(execution_public_id: str, state: AgentState | dict | None) -> None:
+    """把恢复后生成的回复交给执行器落库与推送（HITL 不直接写消息/事件）。"""
+    if not state:
+        return
+    # 延迟导入：执行器模块级已导入 HITL，模块级反向导入会形成循环依赖
+    from mindcare.modules.conversation.application.executor import emit_resumed_reply
+
+    try:
+        emit_resumed_reply(execution_public_id, dict(state))
+    except Exception as exc:  # noqa: BLE001 - 回复写入失败不得回滚已完成的业务动作
+        log.warning(
+            "hitl.reply_emit_failed",
+            execution_id=execution_public_id,
+            error_type=type(exc).__name__,
+        )
 
 
 __all__ = [

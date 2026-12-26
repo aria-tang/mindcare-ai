@@ -140,11 +140,11 @@ def test_sanitize_params_rejects_credentials_and_truncates() -> None:
 
 
 def test_validate_params_enforces_required_and_allowed_fields() -> None:
-    """必填项、未知字段与长度上限都在门禁阶段拦截。"""
+    """字段白名单与长度上限在门禁阶段拦截；growth 标题允许缺省。"""
     spec = guards.resolve_spec("growth")
     assert guards.validate_params(spec, {"title": "每天散步"})["title"] == "每天散步"
-    with pytest.raises(guards.CapabilityInputInvalid):
-        guards.validate_params(spec, {})
+    # 标题可由 capability_propose 从用户原话规则式解析，因此门禁不作为必填拦截
+    assert guards.validate_params(spec, {}) == {}
     with pytest.raises(guards.CapabilityInputInvalid):
         guards.validate_params(spec, {"title": "ok", "user_id": 1})
     with pytest.raises(guards.CapabilityInputInvalid):
@@ -329,6 +329,14 @@ def test_growth_capability_pauses_then_executes_on_approval(accounts: list[str])
     assert payload["status"] == "executed"
     assert payload["result"]["title"] == title
 
+    # 确认后模型回复必须回写到助手消息（中断轮只有确认卡片，无正文）
+    messages = _data(
+        client.get(f"/api/v1/conversations/{conversation_id}/messages", headers=headers)
+    )
+    assert any(
+        item["role"] == "assistant" and item["content_text"].strip() for item in messages
+    )
+
     with SessionLocal() as session:
         goals = session.scalars(select(GrowthGoal).where(GrowthGoal.title == title)).all()
         assert len(goals) == 1
@@ -347,6 +355,30 @@ def test_growth_capability_pauses_then_executes_on_approval(accounts: list[str])
     assert again.status_code == 200, again.text
     with SessionLocal() as session:
         assert len(session.scalars(select(GrowthGoal).where(GrowthGoal.title == title)).all()) == 1
+
+
+@pytest.mark.skipif(not _infra_ready(), reason="MySQL 未就绪，跳过 HITL 标题解析测试")
+def test_growth_capability_parses_title_from_conversation(accounts: list[str]) -> None:
+    """未显式传 title 时从用户原话解析标题，不编造目标。"""
+    headers, _ = _register(accounts)
+    conversation_id = _start_conversation(headers)
+
+    sent = client.post(
+        f"/api/v1/conversations/{conversation_id}/messages",
+        headers={**headers, "Idempotency-Key": str(new_uuid())},
+        json={
+            "content": "我想养成每天散步的习惯",
+            "response_mode": "sync",
+            "capability_request": {"capabilities": ["growth"], "params": {}},
+        },
+    )
+    assert sent.status_code == 200, sent.text
+    execution_id = _data(sent)["execution"]["public_id"]
+
+    action = _pending_row(execution_id)
+    assert action is not None
+    assert action.status == PendingActionStatus.PENDING
+    assert action.payload_json["title"] == "我想养成每天散步的习惯"
 
 
 @pytest.mark.skipif(not _infra_ready(), reason="MySQL 未就绪，跳过 HITL 拒绝测试")

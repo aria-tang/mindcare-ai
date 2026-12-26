@@ -90,8 +90,9 @@ CAPABILITY_SPECS: dict[str, CapabilitySpec] = {
     "growth": CapabilitySpec(
         name="growth",
         action_type="growth.create_goal",
-        required_text={"title": 120},
-        optional_text={"description": 500},
+        # title 允许缺省：缺省时由 capability_propose 从用户原话规则式解析，
+        # 不编造目标；显式传入则按长度上限校验（V2.3 §4.7）。
+        optional_text={"title": 120, "description": 500},
     ),
     "practice": CapabilitySpec(
         name="practice",

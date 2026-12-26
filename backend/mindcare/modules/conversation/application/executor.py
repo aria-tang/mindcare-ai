@@ -348,6 +348,48 @@ def _emit_outcome(
         return ExecutionStatus.SUCCEEDED.value
 
 
+def emit_resumed_reply(execution_public_id: str, state: dict) -> None:
+    """HITL 恢复后把模型回复写入原助手消息并补推事件（跨会话闭环）。
+
+    受控能力在 `capability_await` 真实中断时，本轮只推了确认卡片；
+    用户确认/拒绝后图恢复执行并生成正文，但此时执行已是终态，
+    `_emit_outcome` 会直接跳过。因此单独提供本函数：消息与事件仍由执行器
+    唯一写入，节点与 HITL 服务不直接落库。
+    """
+    safe = state.get("safe_response") or {}
+    draft = state.get("response_draft") or {}
+    text = str(draft.get("text") or safe.get("text") or "")
+    if not text.strip():
+        return
+
+    with SessionLocal() as session:
+        execution = session.scalar(
+            select(AgentExecution).where(AgentExecution.public_id == execution_public_id)
+        )
+        if execution is None or execution.output_message_id is None:
+            return
+        assistant = session.get(Message, execution.output_message_id)
+        # 幂等：已有正文说明写过了（重复确认/重复恢复不重复追加）
+        if assistant is None or (assistant.content_text or "").strip():
+            return
+        if _stream_text(session, execution, assistant, text):
+            return
+        _finalize(
+            session,
+            execution,
+            assistant,
+            text=text,
+            model_provider=draft.get("model_provider") or get_settings().model_provider,
+            model_name=draft.get("model_name") or get_settings().model_name,
+            prompt_version=draft.get("prompt_version") or "unknown",
+            token_input=draft.get("token_input"),
+            token_output=draft.get("token_output"),
+            latency_ms=draft.get("latency_ms"),
+            rag_result=state.get("rag_result"),
+        )
+        log.info("chat.resumed_reply_emitted", execution_id=execution_public_id)
+
+
 # ------------------------------------------------------------------ 记忆
 
 
