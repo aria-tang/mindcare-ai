@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
+import { FormField, Notice, inputClass, primaryButton } from "../../components/states";
 import { useAuth } from "../../features/auth/AuthContext";
 import { normalizeError } from "../../lib/errors";
 
@@ -39,10 +40,7 @@ export function LoginPage() {
 
   return (
     <form onSubmit={onSubmit} className="space-y-5" noValidate>
-      <div>
-        <label htmlFor="identifier" className="text-sm font-medium text-ink">
-          手机号或邮箱
-        </label>
+      <FormField label="手机号或邮箱">
         <input
           id="identifier"
           name="identifier"
@@ -50,14 +48,11 @@ export function LoginPage() {
           value={identifier}
           onChange={(event) => setIdentifier(event.target.value)}
           required
-          className="mt-2 w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-muted/60"
+          className={inputClass}
           placeholder="请输入登录账号"
         />
-      </div>
-      <div>
-        <label htmlFor="password" className="text-sm font-medium text-ink">
-          密码
-        </label>
+      </FormField>
+      <FormField label="密码">
         <input
           id="password"
           name="password"
@@ -66,25 +61,20 @@ export function LoginPage() {
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           required
-          className="mt-2 w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink"
+          className={inputClass}
           placeholder="至少 8 位"
         />
-      </div>
-      {error ? (
-        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-          {error}
-        </p>
-      ) : null}
-      <button
-        type="submit"
-        disabled={submitting}
-        className="w-full rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white transition-opacity disabled:opacity-60"
-      >
+      </FormField>
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      <button type="submit" disabled={submitting} className={`${primaryButton} w-full py-2.5`}>
         {submitting ? "正在登录…" : "登录"}
       </button>
       <p className="text-center text-sm text-muted">
         还没有账号？
-        <Link to="/register" className="ml-1 text-brand underline-offset-4 hover:underline">
+        <Link
+          to="/register"
+          className="ml-1 text-brand-strong underline-offset-4 hover:underline"
+        >
           创建账号
         </Link>
       </p>

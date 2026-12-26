@@ -22,7 +22,16 @@ import {
   type GrowthGoal,
 } from "../../features/growth/api";
 import { normalizeError } from "../../lib/errors";
-import { subtleButton } from "../../components/states";
+import {
+  LoadingState,
+  Notice,
+  StatusPill,
+  dangerButton,
+  inputClass,
+  primaryButton,
+  secondaryButton,
+  subtleButton,
+} from "../../components/states";
 
 /** 单页消息条数：首次进入取最新一页，向上回溯沿用同一页大小。 */
 const PAGE_SIZE = 30;
@@ -281,56 +290,61 @@ export function ChatSessionPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="border-b border-line bg-surface px-6 py-3">
-        <Link to="/chat" className="text-xs text-muted hover:text-brand">
-          ← 返回对话列表
-        </Link>
-        <h1 className="mt-1 truncate text-base font-medium">
-          {conversation?.title?.trim() || "新的对话"}
-        </h1>
+      <header className="sticky top-0 z-10 border-b border-line bg-surface/95 px-4 py-3 backdrop-blur sm:px-6">
+        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3">
+          <div className="min-w-0">
+            <Link to="/chat" className="text-xs text-muted transition-colors hover:text-brand-strong">
+              ← 返回对话列表
+            </Link>
+            <h1 className="mt-1 truncate text-base font-semibold text-ink">
+              {conversation?.title?.trim() || "新的对话"}
+            </h1>
+          </div>
+          <p className="hidden shrink-0 text-xs text-muted sm:block">对话内容不会被用于公开展示</p>
+        </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-        <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-          {loading ? <p className="text-sm text-muted">正在加载对话…</p> : null}
+      <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+          {loading ? <LoadingState label="正在加载对话…" /> : null}
           {!loading && hasOlder ? (
             <div className="flex justify-center">
               <button
                 type="button"
                 onClick={() => void loadOlder()}
                 disabled={loadingOlder}
-                className="rounded-full border border-line bg-surface px-4 py-1.5 text-xs text-muted hover:text-ink disabled:opacity-60"
+                className={subtleButton}
               >
                 {loadingOlder ? "正在加载…" : "加载更早的消息"}
               </button>
             </div>
           ) : null}
           {!loading && messages.length === 0 && streaming === false ? (
-            <p className="rounded-xl bg-surface px-4 py-3 text-sm text-muted">
-              说说此刻的感受吧，你可以从“最近让我有点累的是……”开始。
-            </p>
+            <div className="rounded-2xl border border-dashed border-line bg-surface px-5 py-8 text-center">
+              <p className="text-sm text-ink">说说此刻的感受吧</p>
+              <p className="mt-1 text-xs text-muted">
+                你可以从「最近让我有点累的是……」开始，也可以只说一句。
+              </p>
+            </div>
           ) : null}
 
           {messages.map((message) => {
             const isUser = message.role === "user";
             const sources = citations.filter((item) => item.message_id === message.public_id);
             return (
-              <div
-                key={message.public_id}
-                className={isUser ? "flex justify-end" : "flex justify-start"}
-              >
+              <div key={message.public_id} className={isUser ? "flex justify-end" : "flex justify-start"}>
                 <div className="max-w-[85%]">
                   <div
                     className={[
                       "rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap",
                       isUser
-                        ? "bg-brand text-white"
+                        ? "bg-brand-strong text-white"
                         : "border border-line bg-surface text-ink",
                     ].join(" ")}
                   >
                     {message.content_text ?? ""}
                     {message.status === "failed" ? (
-                      <span className="mt-1 block text-xs text-red-600">该条回复未成功生成</span>
+                      <span className="mt-1 block text-xs text-danger-strong">该条回复未成功生成</span>
                     ) : null}
                   </div>
                   {!isUser && sources.length > 0 ? <SourceList items={sources} /> : null}
@@ -342,7 +356,14 @@ export function ChatSessionPage() {
           {streaming ? (
             <div className="flex justify-start">
               <div className="max-w-[85%] rounded-2xl border border-line bg-surface px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap">
-                {streamingText ? streamingText : <span className="text-muted">正在回应…</span>}
+                {streamingText ? (
+                  streamingText
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-muted">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand" />
+                    正在回应…
+                  </span>
+                )}
               </div>
             </div>
           ) : null}
@@ -350,25 +371,30 @@ export function ChatSessionPage() {
           {streaming && citations.length > 0 ? <SourceList items={citations} /> : null}
 
           {cards.emotions.length > 0 || cards.goals.length > 0 ? (
-            <div className="rounded-2xl border border-brand/30 bg-brand-soft/40 px-4 py-3">
-              <p className="text-xs text-brand">需要你确认</p>
-              <p className="mt-1 text-xs text-muted">
+            <div className="rounded-2xl border border-brand/30 bg-brand-soft/60 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-medium text-brand-strong">需要你确认</p>
+                <StatusPill tone="brand">
+                  {cards.emotions.length + cards.goals.length} 条候选
+                </StatusPill>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-muted">
                 以下是这轮对话里整理出的候选，只有你确认后才会写入情绪日记或成长目标。
               </p>
-              <ul className="mt-3 space-y-3">
+              <ul className="mt-3 space-y-2">
                 {cards.emotions.map((record) => (
-                  <li key={record.id} className="rounded-xl bg-surface px-3 py-2 text-sm">
+                  <li key={record.id} className="rounded-xl bg-surface px-3 py-2.5 text-sm">
                     <p className="text-ink">
                       情绪候选 · 心情 {record.mood_score}/5
                       {record.emotion_tags.length ? ` · ${record.emotion_tags.join(" / ")}` : ""}
                     </p>
-                    <p className="mt-1 text-xs text-muted">{record.summary}</p>
-                    <div className="mt-2 flex gap-2">
+                    <p className="mt-1 text-xs leading-relaxed text-muted">{record.summary}</p>
+                    <div className="mt-2.5 flex gap-2">
                       <button
                         type="button"
                         disabled={cardBusy === record.id}
                         onClick={() => void onConfirmEmotion(record, "confirm")}
-                        className="rounded-lg bg-brand px-3 py-1 text-xs text-white disabled:opacity-50"
+                        className={primaryButton}
                       >
                         确认保存
                       </button>
@@ -376,7 +402,7 @@ export function ChatSessionPage() {
                         type="button"
                         disabled={cardBusy === record.id}
                         onClick={() => void onConfirmEmotion(record, "reject")}
-                        className={subtleButton}
+                        className={secondaryButton}
                       >
                         不保存
                       </button>
@@ -384,17 +410,17 @@ export function ChatSessionPage() {
                   </li>
                 ))}
                 {cards.goals.map((goal) => (
-                  <li key={goal.id} className="rounded-xl bg-surface px-3 py-2 text-sm">
+                  <li key={goal.id} className="rounded-xl bg-surface px-3 py-2.5 text-sm">
                     <p className="text-ink">目标候选 · {goal.title}</p>
                     {goal.description ? (
-                      <p className="mt-1 text-xs text-muted">{goal.description}</p>
+                      <p className="mt-1 text-xs leading-relaxed text-muted">{goal.description}</p>
                     ) : null}
-                    <div className="mt-2 flex gap-2">
+                    <div className="mt-2.5 flex gap-2">
                       <button
                         type="button"
                         disabled={cardBusy === goal.id}
                         onClick={() => void onConfirmGoal(goal, "confirm")}
-                        className="rounded-lg bg-brand px-3 py-1 text-xs text-white disabled:opacity-50"
+                        className={primaryButton}
                       >
                         确认目标
                       </button>
@@ -402,7 +428,7 @@ export function ChatSessionPage() {
                         type="button"
                         disabled={cardBusy === goal.id}
                         onClick={() => void onConfirmGoal(goal, "abandon")}
-                        className={subtleButton}
+                        className={secondaryButton}
                       >
                         不保存
                       </button>
@@ -413,22 +439,14 @@ export function ChatSessionPage() {
             </div>
           ) : null}
 
-          {notice ? (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              {notice}
-            </div>
-          ) : null}
-          {error ? (
-            <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
-              {error}
-            </p>
-          ) : null}
+          {notice ? <Notice tone="warning">{notice}</Notice> : null}
+          {error ? <Notice tone="error">{error}</Notice> : null}
           <div ref={bottomRef} />
         </div>
       </div>
 
-      <div className="border-t border-line bg-surface px-4 py-4 sm:px-8">
-        <div className="mx-auto w-full max-w-2xl">
+      <div className="border-t border-line bg-surface px-4 py-3 sm:px-6">
+        <div className="mx-auto w-full max-w-3xl">
           <textarea
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -436,16 +454,14 @@ export function ChatSessionPage() {
             rows={3}
             maxLength={4000}
             placeholder="输入你想说的内容，Enter 发送，Shift+Enter 换行"
-            className="w-full resize-none rounded-xl border border-line bg-canvas px-4 py-3 text-sm text-ink"
+            className={`${inputClass} resize-none`}
           />
           <div className="mt-2 flex items-center justify-between gap-3">
-            <p className="text-xs text-muted">对话内容不会被用于公开展示。</p>
+            <p className="text-xs text-muted">
+              {draft.length > 0 ? `${draft.length}/4000` : "对话内容不会用于公开展示"}
+            </p>
             {streaming ? (
-              <button
-                type="button"
-                onClick={() => void handleCancel()}
-                className="rounded-lg border border-line px-4 py-2 text-sm text-muted hover:text-ink"
-              >
+              <button type="button" onClick={() => void handleCancel()} className={dangerButton}>
                 停止生成
               </button>
             ) : (
@@ -453,7 +469,7 @@ export function ChatSessionPage() {
                 type="button"
                 onClick={() => void handleSend()}
                 disabled={!draft.trim()}
-                className="rounded-lg bg-brand px-4 py-2 text-sm text-white disabled:opacity-50"
+                className={primaryButton}
               >
                 发送
               </button>
@@ -474,7 +490,7 @@ function SourceList({ items }: { items: Citation[] }) {
         {items.map((item, index) => (
           <li key={item.source_id ?? `${item.title ?? "source"}-${index}`}>
             <p className="text-ink">{item.title ?? "知识条目"}</p>
-            {item.snippet ? <p className="mt-0.5 text-muted">{item.snippet}</p> : null}
+            {item.snippet ? <p className="mt-0.5 leading-relaxed text-muted">{item.snippet}</p> : null}
           </li>
         ))}
       </ul>

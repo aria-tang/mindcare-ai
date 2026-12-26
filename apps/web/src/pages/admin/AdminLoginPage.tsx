@@ -5,7 +5,7 @@ import { Navigate } from "react-router-dom";
 
 import { useAdminAuth } from "../../features/admin/AdminAuthContext";
 import { normalizeError } from "../../lib/errors";
-import { FormField, inputClass, primaryButton } from "../../components/states";
+import { FormField, Notice, inputClass, primaryButton } from "../../components/states";
 
 export function AdminLoginPage() {
   const { status, login } = useAdminAuth();
@@ -35,9 +35,11 @@ export function AdminLoginPage() {
           }
         }}
       >
-        <p className="text-xs tracking-[0.3em] text-brand uppercase">MindCare Admin</p>
-        <h1 className="mt-2 text-xl font-semibold">治理后台登录</h1>
-        <p className="mt-1 text-xs text-muted">
+        <p className="text-[11px] font-medium tracking-[0.24em] text-brand-strong uppercase">
+          MindCare Admin
+        </p>
+        <h1 className="mt-2 text-xl font-semibold tracking-tight text-ink">治理后台登录</h1>
+        <p className="mt-1 text-xs leading-relaxed text-muted">
           仅限已授权后台账号。所有治理操作都会写入审计日志。
         </p>
 
@@ -64,9 +66,9 @@ export function AdminLoginPage() {
         </div>
 
         {error ? (
-          <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-            {error}
-          </p>
+          <div className="mt-4">
+            <Notice tone="error">{error}</Notice>
+          </div>
         ) : null}
 
         <button type="submit" className={`${primaryButton} mt-6 w-full`} disabled={busy}>

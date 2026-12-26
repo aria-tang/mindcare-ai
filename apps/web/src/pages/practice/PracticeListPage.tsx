@@ -6,11 +6,12 @@ import {
   ErrorState,
   LoadingState,
   PageHeader,
+  PermissionNotice,
   SectionCard,
   StatusPill,
   inputClass,
   isPermissionError,
-  PermissionNotice,
+  pageContainer,
   secondaryButton,
 } from "../../components/states";
 import {
@@ -35,7 +36,7 @@ export function PracticeListPage() {
   const sessions = useResource(() => listSessions({ limit: 5 }), []);
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-6 py-8">
+    <div className={pageContainer}>
       <PageHeader
         title="自助练习中心"
         description="练习来自结构化工具库，只提供已经发布的版本。你可以随时跳过或放弃，不需要勉强自己。"
@@ -47,8 +48,8 @@ export function PracticeListPage() {
           onClick={() => setCategory(null)}
           className={
             category === null
-              ? "rounded-full bg-brand px-3 py-1.5 text-xs text-white"
-              : "rounded-full border border-line px-3 py-1.5 text-xs text-muted hover:text-ink"
+              ? "rounded-full bg-brand-soft px-3 py-1.5 text-xs font-medium text-brand-strong ring-1 ring-brand/40"
+              : "rounded-full border border-line px-3 py-1.5 text-xs text-muted transition-colors hover:border-brand/50 hover:text-ink"
           }
         >
           全部
@@ -60,8 +61,8 @@ export function PracticeListPage() {
             onClick={() => setCategory(item.id)}
             className={
               category === item.id
-                ? "rounded-full bg-brand px-3 py-1.5 text-xs text-white"
-                : "rounded-full border border-line px-3 py-1.5 text-xs text-muted hover:text-ink"
+                ? "rounded-full bg-brand-soft px-3 py-1.5 text-xs font-medium text-brand-strong ring-1 ring-brand/40"
+                : "rounded-full border border-line px-3 py-1.5 text-xs text-muted transition-colors hover:border-brand/50 hover:text-ink"
             }
           >
             {item.name}
@@ -89,7 +90,7 @@ export function PracticeListPage() {
       </form>
 
       <div className="mt-6">
-        {tools.loading ? <LoadingState label="正在加载练习…" /> : null}
+        {tools.loading ? <LoadingState label="正在加载练习…" rows={3} /> : null}
         {tools.error ? (
           isPermissionError(tools.error) ? (
             <PermissionNotice />
@@ -109,16 +110,16 @@ export function PracticeListPage() {
                 <li key={tool.id}>
                   <Link
                     to={`/practice/${tool.id}`}
-                    className="flex h-full flex-col rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-brand/40"
+                    className="flex h-full flex-col rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-brand hover:bg-brand-soft/30"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <h2 className="text-base font-medium text-ink">{tool.name}</h2>
+                      <h2 className="text-base font-semibold text-ink">{tool.name}</h2>
                       <StatusPill>{formatMinutes(tool.estimated_duration_minutes)}</StatusPill>
                     </div>
-                    <p className="mt-2 flex-1 text-sm text-muted">
+                    <p className="mt-2 flex-1 text-sm leading-relaxed text-muted">
                       {tool.summary ?? tool.goal ?? "暂无简介"}
                     </p>
-                    <div className="mt-3 flex flex-wrap gap-2">
+                    <div className="mt-3 flex flex-wrap gap-1.5">
                       {(tool.tags ?? []).slice(0, 3).map((tag) => (
                         <StatusPill key={tag}>{tag}</StatusPill>
                       ))}
@@ -134,7 +135,7 @@ export function PracticeListPage() {
 
       <div className="mt-4">
         <SectionCard title="最近的练习" hint="只显示你自己的练习记录。">
-          {sessions.loading ? <LoadingState /> : null}
+          {sessions.loading ? <LoadingState rows={2} /> : null}
           {sessions.error ? (
             <ErrorState error={sessions.error} onRetry={() => void sessions.reload()} />
           ) : null}
@@ -142,9 +143,12 @@ export function PracticeListPage() {
             sessions.data.items.length === 0 ? (
               <EmptyState title="还没有练习记录" description="从上面的工具里挑一个开始吧。" />
             ) : (
-              <ul className="space-y-3">
+              <ul className="divide-y divide-line">
                 {sessions.data.items.map((item) => (
-                  <li key={item.id} className="flex items-center justify-between gap-3 text-sm">
+                  <li
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 text-sm"
+                  >
                     <div className="min-w-0">
                       <p className="truncate text-ink">{item.tool_name ?? "自助练习"}</p>
                       <p className="mt-0.5 text-xs text-muted">

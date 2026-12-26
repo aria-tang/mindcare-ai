@@ -6,12 +6,15 @@ import {
   ErrorState,
   FormField,
   LoadingState,
+  Notice,
   PageHeader,
   PermissionNotice,
+  ProgressBar,
   SectionCard,
   StatusPill,
   inputClass,
   isPermissionError,
+  pageContainer,
   primaryButton,
   secondaryButton,
   subtleButton,
@@ -94,19 +97,21 @@ export function GrowthListPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-6 py-8">
+    <div className={pageContainer}>
       <PageHeader
         title="成长目标"
         description="把想改变的事拆成可以完成的小行动。进度只是行动完成比例，不是效果评价。"
       />
 
       {notice ? (
-        <p className="mt-4 rounded-lg bg-brand-soft px-3 py-2 text-sm text-brand">{notice}</p>
+        <div className="mt-4">
+          <Notice tone="success">{notice}</Notice>
+        </div>
       ) : null}
       {error ? (
-        <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-          {error}
-        </p>
+        <div className="mt-4">
+          <Notice tone="error">{error}</Notice>
+        </div>
       ) : null}
 
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
@@ -168,8 +173,8 @@ export function GrowthListPage() {
                   onClick={() => setFilter(item.key)}
                   className={
                     filter === item.key
-                      ? "rounded-full bg-brand px-3 py-1 text-xs text-white"
-                      : "rounded-full border border-line px-3 py-1 text-xs text-muted hover:text-ink"
+                      ? "rounded-full bg-brand-soft px-3 py-1 text-xs font-medium text-brand-strong ring-1 ring-brand/40"
+                      : "rounded-full border border-line px-3 py-1 text-xs text-muted transition-colors hover:border-brand/50 hover:text-ink"
                   }
                 >
                   {item.label}
@@ -199,7 +204,7 @@ export function GrowthListPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Link
                         to={`/growth/${goal.id}`}
-                        className="truncate text-sm font-medium text-ink hover:text-brand"
+                        className="truncate text-sm font-medium text-ink hover:text-brand-strong"
                       >
                         {goal.title}
                       </Link>
@@ -215,18 +220,12 @@ export function GrowthListPage() {
                         {GOAL_STATUS_LABELS[goal.status]}
                       </StatusPill>
                     </div>
-                    <div className="mt-2 h-1.5 w-full rounded-full bg-canvas">
-                      <div
-                        className="h-1.5 rounded-full bg-brand"
-                        style={{
-                          width: `${Math.min(100, Math.max(0, goal.progress_percent))}%`,
-                        }}
+                    <div className="mt-2.5">
+                      <ProgressBar
+                        value={goal.progress_percent}
+                        label={goal.target_date ? `目标日期 ${formatDate(goal.target_date)}` : "进度"}
                       />
                     </div>
-                    <p className="mt-1 text-xs text-muted">
-                      {Math.round(goal.progress_percent)}%
-                      {goal.target_date ? ` · 目标日期 ${formatDate(goal.target_date)}` : ""}
-                    </p>
                   </li>
                 ))}
               </ul>

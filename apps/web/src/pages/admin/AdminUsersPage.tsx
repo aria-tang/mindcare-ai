@@ -12,6 +12,7 @@ import {
   EmptyState,
   ErrorState,
   LoadingState,
+  Notice,
   PageHeader,
   SectionCard,
   StatusPill,
@@ -131,11 +132,7 @@ export function AdminUsersPage() {
 
       {loading && !data ? <LoadingState /> : null}
       {error ? <ErrorState error={error} onRetry={reload} /> : null}
-      {actionError ? (
-        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-          {actionError}
-        </p>
-      ) : null}
+      {actionError ? <Notice tone="error">{actionError}</Notice> : null}
 
       {data ? (
         <SectionCard

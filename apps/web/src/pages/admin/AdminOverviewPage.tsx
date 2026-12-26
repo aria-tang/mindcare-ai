@@ -1,38 +1,41 @@
 /** 运营概览：24 小时窗口内的用户、会话、安全与任务状态。 */
 
-import { fetchOverview } from "../../features/admin/api";
+import { Link } from "react-router-dom";
+
+import { fetchOverview, listAuditLogs } from "../../features/admin/api";
 import { useAdminQuery } from "../../features/admin/use-admin-query";
 import {
   ErrorState,
   LoadingState,
   PageHeader,
   SectionCard,
+  StatCard,
   StatusPill,
+  subtleButton,
 } from "../../components/states";
-
-function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <div className="rounded-2xl border border-line bg-surface p-4">
-      <p className="text-xs text-muted">{label}</p>
-      <p className="mt-2 text-2xl font-semibold text-ink">{value}</p>
-      {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
-    </div>
-  );
-}
+import { formatDateTime } from "../../lib/format";
 
 function CountRow({ label, value }: { label: string; value: number }) {
   return (
     <div className="flex items-center justify-between gap-3 border-b border-line py-1.5 last:border-b-0">
       <span className="text-xs text-muted">{label}</span>
-      <span className="text-sm text-ink">{value}</span>
+      <span className="text-sm tabular-nums text-ink">{value}</span>
     </div>
   );
 }
 
-function CountBlock({ title, counts }: { title: string; counts: Record<string, number> }) {
+function CountBlock({
+  title,
+  counts,
+  hint = "按状态聚合",
+}: {
+  title: string;
+  counts: Record<string, number>;
+  hint?: string;
+}) {
   const entries = Object.entries(counts);
   return (
-    <SectionCard title={title} hint="按状态聚合">
+    <SectionCard title={title} hint={hint}>
       {entries.length === 0 ? (
         <p className="text-xs text-muted">暂无数据</p>
       ) : (
@@ -44,6 +47,7 @@ function CountBlock({ title, counts }: { title: string; counts: Record<string, n
 
 export function AdminOverviewPage() {
   const { data, error, loading, reload } = useAdminQuery(fetchOverview, "overview");
+  const audit = useAdminQuery(() => listAuditLogs({ limit: 5 }), "overview-audit");
 
   return (
     <div className="space-y-6">
@@ -52,13 +56,13 @@ export function AdminOverviewPage() {
         title="运营概览"
         description="只统计元数据，不包含任何会话正文。窗口口径见接口返回的 window_hours。"
         actions={
-          <button type="button" className="text-xs text-muted underline" onClick={reload}>
+          <button type="button" onClick={reload} className={subtleButton}>
             刷新
           </button>
         }
       />
 
-      {loading && !data ? <LoadingState /> : null}
+      {loading && !data ? <LoadingState label="正在加载运营数据…" rows={4} /> : null}
       {error ? <ErrorState error={error} onRetry={reload} /> : null}
 
       {data ? (
@@ -82,6 +86,7 @@ export function AdminOverviewPage() {
                   ? ` · 平均 ${data.model_calls_24h.avg_latency_ms}ms`
                   : ""
               }`}
+              tone={data.model_calls_24h.failure_rate > 0.05 ? "warning" : "default"}
             />
           </div>
 
@@ -106,19 +111,75 @@ export function AdminOverviewPage() {
 
           <div className="grid gap-4 lg:grid-cols-3">
             <CountBlock title="Agent 执行" counts={data.agent_executions_24h} />
-            <CountBlock title="Outbox 事件" counts={data.outbox} />
+            <CountBlock
+              title="Outbox 事件"
+              counts={data.outbox}
+              hint="异常任务可在任务监控中查看详情"
+            />
             <CountBlock title="关怀任务" counts={data.care_tasks} />
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
             <CountBlock title="知识入库任务" counts={data.knowledge_jobs} />
-            <SectionCard title="其他指标">
+            <SectionCard
+              title="任务监控"
+              hint="任务只读，状态以服务端为准。"
+              action={
+                <Link to="/admin/tasks" className={subtleButton}>
+                  进入任务监控
+                </Link>
+              }
+            >
+              <CountRow label="Outbox 任务（按状态）" value={Object.values(data.outbox).reduce((a, b) => a + b, 0)} />
+              <CountRow label="关怀任务（按状态）" value={Object.values(data.care_tasks).reduce((a, b) => a + b, 0)} />
+              <CountRow
+                label="知识入库任务（按状态）"
+                value={Object.values(data.knowledge_jobs).reduce((a, b) => a + b, 0)}
+              />
               <CountRow label="通知数（24h）" value={data.notifications_24h} />
               <CountRow label="后台账号总数" value={data.admins.total} />
               <CountRow label="后台账号启用" value={data.admins.active} />
-              <p className="mt-3 text-xs text-muted">生成时间：{data.generated_at}</p>
+              <p className="mt-3 text-xs text-muted">生成时间：{formatDateTime(data.generated_at)}</p>
             </SectionCard>
           </div>
+
+          <SectionCard
+            title="近期审计事件"
+            hint="审计日志只读，不可修改或删除。"
+            action={
+              <Link to="/admin/audit-logs" className={subtleButton}>
+                查看全部
+              </Link>
+            }
+          >
+            {audit.loading ? <LoadingState rows={2} /> : null}
+            {audit.error ? <ErrorState error={audit.error} onRetry={audit.reload} /> : null}
+            {audit.data && !audit.loading ? (
+              audit.data.items.length === 0 ? (
+                <p className="text-sm text-muted">暂无审计事件。</p>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {audit.data.items.map((item) => (
+                    <li key={item.id} className="flex items-start justify-between gap-3 py-2 first:pt-0 last:pb-0">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm text-ink">{item.action}</p>
+                        <p className="mt-0.5 text-xs text-muted">
+                          {item.actor ?? item.actor_type} · {item.resource_type}
+                          {item.resource_id ? ` / ${item.resource_id}` : ""}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <StatusPill tone={item.result === "success" ? "brand" : "danger"}>
+                          {item.result}
+                        </StatusPill>
+                        <p className="mt-1 text-xs text-muted">{formatDateTime(item.created_at)}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )
+            ) : null}
+          </SectionCard>
         </>
       ) : null}
     </div>

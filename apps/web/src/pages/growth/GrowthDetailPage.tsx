@@ -5,13 +5,16 @@ import {
   ErrorState,
   FormField,
   LoadingState,
+  Notice,
   PageHeader,
   PermissionNotice,
+  ProgressBar,
   SectionCard,
   StatusPill,
   dangerButton,
   inputClass,
   isPermissionError,
+  narrowContainer,
   primaryButton,
   secondaryButton,
   subtleButton,
@@ -169,8 +172,8 @@ export function GrowthDetailPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-6 py-8">
-      <Link to="/growth" className="text-xs text-muted hover:text-brand">
+    <div className={narrowContainer}>
+      <Link to="/growth" className="text-xs text-muted transition-colors hover:text-brand-strong">
         ← 返回目标列表
       </Link>
 
@@ -197,52 +200,47 @@ export function GrowthDetailPage() {
           />
 
           {isEnded ? (
-            <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-              <p className="text-sm font-medium text-amber-900">
-                目标已结束，计划不可调整。如需继续，请重新开启目标
-              </p>
-              <p className="mt-1 text-xs text-amber-800">
-                重新开启后可以继续编辑、删除与新增行动项，已有的完成记录会保留。
-              </p>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void run(
-                    () =>
-                      changeGoalStatus(goalId, "active", goal.version, "用户重新开启目标"),
-                    "目标已重新开启，现在可以继续调整计划。",
-                  )
+            <div className="mt-4">
+              <Notice
+                tone="warning"
+                action={
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(
+                        () => changeGoalStatus(goalId, "active", goal.version, "用户重新开启目标"),
+                        "目标已重新开启，现在可以继续调整计划。",
+                      )
+                    }
+                    className={primaryButton}
+                  >
+                    {busy ? "重新开启中…" : "重新开启目标"}
+                  </button>
                 }
-                className={`${primaryButton} mt-3`}
               >
-                {busy ? "重新开启中…" : "重新开启目标"}
-              </button>
+                <span className="block font-medium">目标已结束，计划不可调整</span>
+                <span className="mt-1 block text-xs leading-relaxed">
+                  重新开启后可以继续编辑、删除与新增行动项，已有的完成记录会保留。
+                </span>
+              </Notice>
             </div>
           ) : null}
 
           {error ? (
-            <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-              {error}
-            </p>
+            <div className="mt-4">
+              <Notice tone="error">{error}</Notice>
+            </div>
           ) : null}
           {notice ? (
-            <p className="mt-4 rounded-lg bg-brand-soft px-3 py-2 text-sm text-brand">{notice}</p>
+            <div className="mt-4">
+              <Notice tone="success">{notice}</Notice>
+            </div>
           ) : null}
 
           <div className="mt-6 space-y-4">
             <SectionCard title="进度" hint={detail.data?.note ?? "按未跳过行动项的完成比例计算。"}>
-              <div className="flex items-center gap-4">
-                <div className="h-2 flex-1 rounded-full bg-canvas">
-                  <div
-                    className="h-2 rounded-full bg-brand"
-                    style={{
-                      width: `${Math.min(100, Math.max(0, goal.progress_percent))}%`,
-                    }}
-                  />
-                </div>
-                <span className="text-sm text-ink">{Math.round(goal.progress_percent)}%</span>
-              </div>
+              <ProgressBar value={goal.progress_percent} label="完成度" />
               <p className="mt-2 text-xs text-muted">
                 {goal.target_date ? `目标日期 ${formatDate(goal.target_date)}` : "未设置目标日期"}
                 {goal.started_at ? ` · 开始于 ${formatDate(goal.started_at)}` : ""}
@@ -345,18 +343,8 @@ export function GrowthDetailPage() {
               title="行动计划"
               hint="行动项是具体、可完成的小步骤；完成度由服务端计算。"
               action={
-                <div className="flex items-center gap-2">
-                  <div className="h-2 w-20 rounded-full bg-canvas">
-                    <div
-                      className="h-2 rounded-full bg-brand"
-                      style={{
-                        width: `${Math.min(100, Math.max(0, goal.progress_percent))}%`,
-                      }}
-                    />
-                  </div>
-                  <span className="text-xs text-muted">
-                    完成度 {Math.round(goal.progress_percent)}%
-                  </span>
+                <div className="w-32">
+                  <ProgressBar value={goal.progress_percent} label="完成度" />
                 </div>
               }
             >
@@ -437,7 +425,7 @@ export function GrowthDetailPage() {
                                 关联练习：
                                 <Link
                                   to={`/practice/${action.tool_id}`}
-                                  className="text-brand underline"
+                                  className="text-brand-strong underline"
                                 >
                                   {action.tool_name}
                                 </Link>

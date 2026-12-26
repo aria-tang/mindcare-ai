@@ -5,13 +5,16 @@ import {
   ErrorState,
   FormField,
   LoadingState,
+  Notice,
   PageHeader,
   PermissionNotice,
   SectionCard,
   StatusPill,
+  Toggle,
   dangerButton,
   inputClass,
   isPermissionError,
+  mediumContainer,
   primaryButton,
   secondaryButton,
   subtleButton,
@@ -56,7 +59,8 @@ const CONSENT_GROUPS: { title: string; items: ConsentType[] }[] = [
 const CONSENT_HINTS: Record<string, string> = {
   sensitive_data_processing:
     "允许保存情绪记录等敏感数据。情绪日记保存前必须授予此项，与记忆授权相互独立。",
-  long_term_memory: "允许把明确范围内的信息作为跨会话长期记忆保存；不代表自动提取已开启。",
+  long_term_memory:
+    "允许把明确范围内的信息作为跨会话长期记忆保存；授权后默认开启自动提取与检索，可随时在记忆设置中单独关闭。",
   sensitive_memory: "仅允许处理已列明的敏感类别记忆；不等于情绪日记等敏感数据处理授权。",
 };
 
@@ -147,19 +151,21 @@ export function MemoryPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-6 py-8">
+    <div className={mediumContainer}>
       <PageHeader
         title="我的记忆"
         description="记忆只用于让对话更连贯。你可以逐条确认、修改或删除，也可以随时关闭提取与检索。"
       />
 
       {notice ? (
-        <p className="mt-4 rounded-lg bg-brand-soft px-3 py-2 text-sm text-brand">{notice}</p>
+        <div className="mt-4">
+          <Notice tone="success">{notice}</Notice>
+        </div>
       ) : null}
       {error ? (
-        <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-          {error}
-        </p>
+        <div className="mt-4">
+          <Notice tone="error">{error}</Notice>
+        </div>
       ) : null}
 
       <div className="mt-6 space-y-4">
@@ -360,36 +366,20 @@ export function MemoryPage() {
                   <p className="text-ink">自动提取新记忆</p>
                   <p className="text-xs text-muted">从对话中提取候选，仍需你逐条确认。</p>
                 </div>
-                <button
-                  type="button"
-                  aria-pressed={settings.data.extraction_enabled}
-                  onClick={() => void onToggleSetting("extraction_enabled")}
-                  className={
-                    settings.data.extraction_enabled
-                      ? "rounded-full bg-brand px-3 py-1 text-xs text-white"
-                      : "rounded-full border border-line px-3 py-1 text-xs text-muted"
-                  }
-                >
-                  {settings.data.extraction_enabled ? "已开启" : "已关闭"}
-                </button>
+                <Toggle
+                  checked={settings.data.extraction_enabled}
+                  onChange={() => void onToggleSetting("extraction_enabled")}
+                />
               </li>
               <li className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-ink">在对话中检索记忆</p>
                   <p className="text-xs text-muted">关闭后回复不再引用已保存记忆。</p>
                 </div>
-                <button
-                  type="button"
-                  aria-pressed={settings.data.retrieval_enabled}
-                  onClick={() => void onToggleSetting("retrieval_enabled")}
-                  className={
-                    settings.data.retrieval_enabled
-                      ? "rounded-full bg-brand px-3 py-1 text-xs text-white"
-                      : "rounded-full border border-line px-3 py-1 text-xs text-muted"
-                  }
-                >
-                  {settings.data.retrieval_enabled ? "已开启" : "已关闭"}
-                </button>
+                <Toggle
+                  checked={settings.data.retrieval_enabled}
+                  onChange={() => void onToggleSetting("retrieval_enabled")}
+                />
               </li>
               <li className="rounded-lg bg-canvas px-3 py-2 text-xs text-muted">
                 三者关系：授权决定「允许保存什么」，自动提取决定「是否从对话生成候选」，

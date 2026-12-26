@@ -5,6 +5,7 @@ import {
   ErrorState,
   FormField,
   LoadingState,
+  Notice,
   PageHeader,
   PermissionNotice,
   SectionCard,
@@ -12,6 +13,7 @@ import {
   dangerButton,
   inputClass,
   isPermissionError,
+  pageContainer,
   primaryButton,
   secondaryButton,
   subtleButton,
@@ -41,6 +43,8 @@ const MOOD_LABELS: Record<number, string> = {
   5: "很好",
 };
 
+const MOOD_SCORES = [1, 2, 3, 4, 5];
+
 type Draft = {
   mood_score: number;
   energy_score: number | null;
@@ -68,6 +72,44 @@ function toDraft(record: EmotionRecord): Draft {
     summary: record.summary,
     occurred_at: Number.isNaN(occurred.getTime()) ? toDateTimeLocal() : toDateTimeLocal(occurred),
   };
+}
+
+/** 心情选择用五档按钮表达，避免下拉框带来的「填表感」。 */
+function MoodScale({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (next: number) => void;
+}) {
+  return (
+    <div>
+      <span className="text-sm text-ink">此刻心情</span>
+      <span className="ml-2 text-xs text-muted">1 很低落 → 5 很好</span>
+      <div className="mt-1.5 grid grid-cols-5 gap-1.5" role="group" aria-label="此刻心情">
+        {MOOD_SCORES.map((score) => {
+          const active = value === score;
+          return (
+            <button
+              key={score}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChange(score)}
+              className={[
+                "flex flex-col items-center gap-1 rounded-xl border px-1 py-2 text-xs transition-colors",
+                active
+                  ? "border-brand bg-brand-soft font-medium text-brand-strong"
+                  : "border-line bg-surface text-muted hover:border-brand/50 hover:text-ink",
+              ].join(" ")}
+            >
+              <span className="text-sm font-semibold tabular-nums">{score}</span>
+              <span className="leading-tight">{MOOD_LABELS[score]}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 function RecordForm({
@@ -101,40 +143,27 @@ function RecordForm({
       }}
       className="space-y-4"
     >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <FormField label="此刻心情" hint="1 很低落 → 5 很好">
-          <select
-            value={value.mood_score}
-            onChange={(event) => onChange({ ...value, mood_score: Number(event.target.value) })}
-            className={inputClass}
-          >
-            {[1, 2, 3, 4, 5].map((score) => (
-              <option key={score} value={score}>
-                {score} · {MOOD_LABELS[score]}
-              </option>
-            ))}
-          </select>
-        </FormField>
-        <FormField label="精力" hint="可不填">
-          <select
-            value={value.energy_score ?? ""}
-            onChange={(event) =>
-              onChange({
-                ...value,
-                energy_score: event.target.value === "" ? null : Number(event.target.value),
-              })
-            }
-            className={inputClass}
-          >
-            <option value="">不记录</option>
-            {[1, 2, 3, 4, 5].map((score) => (
-              <option key={score} value={score}>
-                {score}
-              </option>
-            ))}
-          </select>
-        </FormField>
-      </div>
+      <MoodScale value={value.mood_score} onChange={(next) => onChange({ ...value, mood_score: next })} />
+
+      <FormField label="精力" hint="可不填">
+        <select
+          value={value.energy_score ?? ""}
+          onChange={(event) =>
+            onChange({
+              ...value,
+              energy_score: event.target.value === "" ? null : Number(event.target.value),
+            })
+          }
+          className={inputClass}
+        >
+          <option value="">不记录</option>
+          {MOOD_SCORES.map((score) => (
+            <option key={score} value={score}>
+              {score}
+            </option>
+          ))}
+        </select>
+      </FormField>
 
       <FormField label="情绪标签" hint="最多 5 个">
         <div className="flex flex-wrap gap-2">
@@ -148,8 +177,8 @@ function RecordForm({
                 onClick={() => toggleTag(tag)}
                 className={
                   active
-                    ? "rounded-full bg-brand px-3 py-1 text-xs text-white"
-                    : "rounded-full border border-line px-3 py-1 text-xs text-muted hover:text-ink"
+                    ? "rounded-full bg-brand-soft px-3 py-1 text-xs font-medium text-brand-strong ring-1 ring-brand/40"
+                    : "rounded-full border border-line px-3 py-1 text-xs text-muted transition-colors hover:border-brand/50 hover:text-ink"
                 }
               >
                 {tag}
@@ -319,42 +348,50 @@ export function EmotionJournalPage() {
 
   const distribution = useMemo(() => {
     const source = trend.data?.distribution ?? {};
-    return [1, 2, 3, 4, 5].map((score) => ({ score, count: source[String(score)] ?? 0 }));
+    return MOOD_SCORES.map((score) => ({ score, count: source[String(score)] ?? 0 }));
   }, [trend.data]);
 
   const maxCount = Math.max(1, ...distribution.map((item) => item.count));
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-6 py-8">
+    <div className={pageContainer}>
       <PageHeader
         title="情绪日记"
         description="记录当下，只用于你自己回看。趋势只是自评统计，不构成任何诊断或疗效结论。"
       />
 
       {notice ? (
-        <p className="mt-4 rounded-lg bg-brand-soft px-3 py-2 text-sm text-brand">{notice}</p>
+        <div className="mt-4">
+          <Notice tone="success">{notice}</Notice>
+        </div>
       ) : null}
       {actionError ? (
-        <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-          {actionError}
-        </p>
+        <div className="mt-4">
+          <Notice tone="error">{actionError}</Notice>
+        </div>
       ) : null}
 
       {consents.data && !sensitiveConsentGranted ? (
-        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-          <p className="text-sm font-medium text-amber-900">保存情绪记录前需要「敏感数据处理」授权</p>
-          <p className="mt-1 text-xs text-amber-800">
-            「我的记忆」中的长期记忆 / 敏感记忆授权不覆盖情绪记录。此处授权仅用于写入你的情绪日记，
-            可随时在「我的记忆 → 授权管理」中撤回。
-          </p>
-          <button
-            type="button"
-            disabled={granting}
-            onClick={() => void onGrantSensitiveConsent()}
-            className={`${primaryButton} mt-3`}
+        <div className="mt-4">
+          <Notice
+            tone="warning"
+            action={
+              <button
+                type="button"
+                disabled={granting}
+                onClick={() => void onGrantSensitiveConsent()}
+                className={primaryButton}
+              >
+                {granting ? "授权中…" : "授予敏感数据处理授权"}
+              </button>
+            }
           >
-            {granting ? "授权中…" : "授予敏感数据处理授权"}
-          </button>
+            <span className="block font-medium">保存情绪记录前需要「敏感数据处理」授权</span>
+            <span className="mt-1 block text-xs leading-relaxed">
+              「我的记忆」中的长期记忆 / 敏感记忆授权不覆盖情绪记录。此处授权仅用于写入你的情绪日记，
+              可随时在「我的记忆 → 授权管理」中撤回。
+            </span>
+          </Notice>
         </div>
       ) : null}
 
@@ -370,7 +407,7 @@ export function EmotionJournalPage() {
         </SectionCard>
 
         <SectionCard title="近 30 天趋势" hint={trend.data?.note ?? "仅统计你已确认的记录。"}>
-          {trend.loading ? <LoadingState /> : null}
+          {trend.loading ? <LoadingState rows={2} /> : null}
           {trend.error ? (
             isPermissionError(trend.error) ? (
               <PermissionNotice />
@@ -383,30 +420,39 @@ export function EmotionJournalPage() {
               <EmptyState title="近 30 天还没有已确认记录" description="确认后的记录才会进入趋势统计。" />
             ) : (
               <div className="space-y-4">
-                <div className="flex gap-6 text-sm">
-                  <p>
-                    样本量 <span className="font-medium">{trend.data.sample_size}</span>
-                  </p>
-                  <p>
-                    平均心情{" "}
-                    <span className="font-medium">{trend.data.average_mood?.toFixed(1) ?? "—"}</span> / 5
-                  </p>
-                  <p>
-                    平均精力{" "}
-                    <span className="font-medium">{trend.data.average_energy?.toFixed(1) ?? "—"}</span>
-                  </p>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl bg-canvas px-2 py-2.5">
+                    <p className="text-xs text-muted">样本量</p>
+                    <p className="mt-1 text-lg font-semibold tabular-nums text-ink">
+                      {trend.data.sample_size}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-canvas px-2 py-2.5">
+                    <p className="text-xs text-muted">平均心情</p>
+                    <p className="mt-1 text-lg font-semibold tabular-nums text-ink">
+                      {trend.data.average_mood?.toFixed(1) ?? "—"}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-canvas px-2 py-2.5">
+                    <p className="text-xs text-muted">平均精力</p>
+                    <p className="mt-1 text-lg font-semibold tabular-nums text-ink">
+                      {trend.data.average_energy?.toFixed(1) ?? "—"}
+                    </p>
+                  </div>
                 </div>
                 <div className="space-y-2">
                   {distribution.map((item) => (
                     <div key={item.score} className="flex items-center gap-3 text-xs">
-                      <span className="w-16 text-muted">{item.score} · {MOOD_LABELS[item.score]}</span>
-                      <div className="h-2 flex-1 rounded-full bg-canvas">
+                      <span className="w-20 shrink-0 text-muted">
+                        {item.score} · {MOOD_LABELS[item.score]}
+                      </span>
+                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-line">
                         <div
-                          className="h-2 rounded-full bg-brand"
+                          className="h-full rounded-full bg-brand"
                           style={{ width: `${(item.count / maxCount) * 100}%` }}
                         />
                       </div>
-                      <span className="w-6 text-right text-muted">{item.count}</span>
+                      <span className="w-6 text-right tabular-nums text-muted">{item.count}</span>
                     </div>
                   ))}
                 </div>
@@ -430,17 +476,18 @@ export function EmotionJournalPage() {
           <SectionCard
             title="待确认的候选"
             hint={candidates.data.note || "对话生成的情绪候选，确认后才会进入历史。"}
+            tone="brand"
           >
             <ul className="space-y-3">
               {candidates.data.items.map((item) => (
-                <li key={item.id} className="rounded-xl border border-line px-3 py-3">
+                <li key={item.id} className="rounded-xl bg-surface px-3 py-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm text-ink">
                       心情 {item.mood_score}/5 · {item.emotion_tags.join(" / ") || "无标签"}
                     </p>
                     <span className="text-xs text-muted">{formatDateTime(item.occurred_at)}</span>
                   </div>
-                  <p className="mt-1 text-sm text-muted">{item.summary}</p>
+                  <p className="mt-1 text-sm leading-relaxed text-muted">{item.summary}</p>
                   <div className="mt-3 flex gap-2">
                     <button
                       type="button"
@@ -468,7 +515,7 @@ export function EmotionJournalPage() {
 
       <div className="mt-4">
         <SectionCard title="历史记录" hint="仅显示已确认的记录。">
-          {records.loading ? <LoadingState /> : null}
+          {records.loading ? <LoadingState rows={4} /> : null}
           {records.error ? (
             isPermissionError(records.error) ? (
               <PermissionNotice />
@@ -482,7 +529,7 @@ export function EmotionJournalPage() {
             ) : (
               <ul className="divide-y divide-line">
                 {records.data.items.map((item) => (
-                  <li key={item.id} className="py-3">
+                  <li key={item.id} className="py-3 first:pt-0 last:pb-0">
                     {editing?.id === item.id ? (
                       <RecordForm
                         value={editDraft}
@@ -501,8 +548,8 @@ export function EmotionJournalPage() {
                           </p>
                           <span className="text-xs text-muted">{formatDateTime(item.occurred_at)}</span>
                         </div>
-                        <p className="mt-1 text-sm text-muted">{item.summary}</p>
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <p className="mt-1 text-sm leading-relaxed text-muted">{item.summary}</p>
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2">
                           {item.emotion_tags.map((tag) => (
                             <StatusPill key={tag}>{tag}</StatusPill>
                           ))}

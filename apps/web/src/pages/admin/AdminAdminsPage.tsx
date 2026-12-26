@@ -20,6 +20,7 @@ import {
   ErrorState,
   FormField,
   LoadingState,
+  Notice,
   PageHeader,
   SectionCard,
   StatusPill,
@@ -135,14 +136,14 @@ export function AdminAdminsPage() {
 
           <div className="sm:col-span-2">
             {formError ? (
-              <p role="alert" className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-                {formError}
-              </p>
+              <div className="mb-3">
+                <Notice tone="error">{formError}</Notice>
+              </div>
             ) : null}
             {formNotice ? (
-              <p className="mb-3 rounded-lg bg-brand-soft px-3 py-2 text-sm text-brand">
-                {formNotice}
-              </p>
+              <div className="mb-3">
+                <Notice tone="success">{formNotice}</Notice>
+              </div>
             ) : null}
             <button type="submit" className={primaryButton} disabled={busy}>
               {busy ? "创建中…" : "创建账号"}
@@ -153,11 +154,7 @@ export function AdminAdminsPage() {
 
       {loading && !data ? <LoadingState /> : null}
       {error ? <ErrorState error={error} onRetry={reload} /> : null}
-      {actionError ? (
-        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-          {actionError}
-        </p>
-      ) : null}
+      {actionError ? <Notice tone="error">{actionError}</Notice> : null}
 
       {data ? (
         <SectionCard title={`账号列表（${data.items.length}）`}>
@@ -209,7 +206,7 @@ export function AdminAdminsPage() {
                             {admin.status}
                           </StatusPill>
                           {admin.must_change_password ? (
-                            <p className="mt-1 text-xs text-amber-700">待改初始密码</p>
+                            <p className="mt-1 text-xs text-warning-strong">待改初始密码</p>
                           ) : null}
                         </td>
                         <td className="py-3 pr-3 text-xs text-muted">

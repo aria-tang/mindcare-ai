@@ -1,13 +1,31 @@
 @import "tailwindcss";
 
+/*
+ * Design Tokens（Modern Wellness + Minimal SaaS）
+ * - brand：柔和青绿，用于装饰、进度、选中态
+ * - brand-strong：深一档的青绿，用于正文级文字与实心按钮，保证对比度
+ * - 所有状态色都配套 soft 背景与 strong 文字，避免只靠颜色传递含义
+ */
 @theme {
-  --color-canvas: #f6f4ef;
+  --color-canvas: #f8faf8;
   --color-surface: #ffffff;
-  --color-ink: #1f2a28;
-  --color-muted: #61716d;
-  --color-brand: #2f6f68;
-  --color-brand-soft: #e4efec;
-  --color-line: #e3ded3;
+  --color-ink: #263a34;
+  --color-muted: #7b8983;
+  --color-line: #e7ede9;
+
+  --color-brand: #6faf9b;
+  --color-brand-strong: #3f7d6c;
+  --color-brand-soft: #eaf4ef;
+
+  --color-success: #72a98a;
+  --color-success-soft: #edf6f0;
+  --color-warning: #d9a66f;
+  --color-warning-soft: #fbf3e9;
+  --color-warning-strong: #9c7137;
+  --color-danger: #d98282;
+  --color-danger-soft: #fdeeee;
+  --color-danger-strong: #ac5b5b;
+
   --font-sans: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
 }
 
@@ -26,10 +44,22 @@ body {
 }
 
 *:focus-visible {
-  outline: 2px solid var(--color-brand);
+  outline: 2px solid var(--color-brand-strong);
   outline-offset: 2px;
 }
 
 ::selection {
   background: var(--color-brand-soft);
+}
+
+/* 尊重系统的减少动效偏好，避免流式输出与骨架屏造成不适 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

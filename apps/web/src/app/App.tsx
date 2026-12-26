@@ -11,8 +11,12 @@ import { AdminAdminsPage } from "../pages/admin/AdminAdminsPage";
 import { AdminAuditLogsPage } from "../pages/admin/AdminAuditLogsPage";
 import { AdminConfigsPage } from "../pages/admin/AdminConfigsPage";
 import { AdminConversationsPage } from "../pages/admin/AdminConversationsPage";
+import { AdminKnowledgePage } from "../pages/admin/AdminKnowledgePage";
 import { AdminLoginPage } from "../pages/admin/AdminLoginPage";
 import { AdminOverviewPage } from "../pages/admin/AdminOverviewPage";
+import { AdminTasksPage } from "../pages/admin/AdminTasksPage";
+import { AdminToolReviewsPage } from "../pages/admin/AdminToolReviewsPage";
+import { AdminToolsPage } from "../pages/admin/AdminToolsPage";
 import { AdminUsersPage } from "../pages/admin/AdminUsersPage";
 import { LoginPage } from "../pages/auth/LoginPage";
 import { RegisterPage } from "../pages/auth/RegisterPage";
@@ -56,11 +60,15 @@ export function App() {
             <Route element={<AdminRoute />}>
               <Route path="/admin" element={<AdminShell />}>
                 <Route index element={<AdminOverviewPage />} />
+                <Route path="tasks" element={<AdminTasksPage />} />
                 <Route path="users" element={<AdminUsersPage />} />
                 <Route path="conversations" element={<AdminConversationsPage />} />
                 <Route path="audit-logs" element={<AdminAuditLogsPage />} />
                 <Route path="admins" element={<AdminAdminsPage />} />
                 <Route path="configs" element={<AdminConfigsPage />} />
+                <Route path="knowledge" element={<AdminKnowledgePage />} />
+                <Route path="tools" element={<AdminToolsPage />} />
+                <Route path="tool-reviews" element={<AdminToolReviewsPage />} />
               </Route>
             </Route>
 

@@ -5,12 +5,15 @@ import {
   ErrorState,
   FormField,
   LoadingState,
+  Notice,
   PageHeader,
   PermissionNotice,
   SectionCard,
   StatusPill,
+  Toggle,
   inputClass,
   isPermissionError,
+  mediumContainer,
   primaryButton,
   secondaryButton,
   subtleButton,
@@ -137,25 +140,25 @@ export function CareSettingsPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-6 py-8">
+    <div className={mediumContainer}>
       <PageHeader
         title="关怀设置"
         description="主动关怀默认关闭，只有在你授权并开启后才会按设定时间推送站内提醒。"
       />
 
       {notice ? (
-        <p className="mt-4 rounded-lg bg-brand-soft px-3 py-2 text-sm text-brand">{notice}</p>
+        <div className="mt-4">
+          <Notice tone="success">{notice}</Notice>
+        </div>
       ) : null}
       {error ? (
-        isPermissionError(error) ? (
-          <div className="mt-4">
+        <div className="mt-4">
+          {isPermissionError(error) ? (
             <PermissionNotice message={`${error.message}（请先在下方完成主动关怀授权）`} />
-          </div>
-        ) : (
-          <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-            {error.message}
-          </p>
-        )
+          ) : (
+            <Notice tone="error">{error.message}</Notice>
+          )}
+        </div>
       ) : null}
 
       <div className="mt-6 space-y-4">
@@ -218,18 +221,10 @@ export function CareSettingsPage() {
                   <p className="text-sm text-ink">开启主动关怀提醒</p>
                   <p className="text-xs text-muted">关闭后不会生成新的提醒。</p>
                 </div>
-                <button
-                  type="button"
-                  aria-pressed={current.enabled}
-                  onClick={() => setForm({ ...current, enabled: !current.enabled })}
-                  className={
-                    current.enabled
-                      ? "rounded-full bg-brand px-3 py-1 text-xs text-white"
-                      : "rounded-full border border-line px-3 py-1 text-xs text-muted"
-                  }
-                >
-                  {current.enabled ? "已开启" : "已关闭"}
-                </button>
+                <Toggle
+                  checked={current.enabled}
+                  onChange={() => setForm({ ...current, enabled: !current.enabled })}
+                />
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">

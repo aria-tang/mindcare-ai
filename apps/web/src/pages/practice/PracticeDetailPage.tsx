@@ -5,13 +5,16 @@ import {
   ErrorState,
   FormField,
   LoadingState,
+  Notice,
   PageHeader,
   PermissionNotice,
+  ProgressBar,
   SectionCard,
   StatusPill,
   dangerButton,
   inputClass,
   isPermissionError,
+  narrowContainer,
   primaryButton,
   secondaryButton,
   subtleButton,
@@ -351,8 +354,8 @@ export function PracticeDetailPage() {
   })();
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-6 py-8">
-      <Link to="/practice" className="text-xs text-muted hover:text-brand">
+    <div className={narrowContainer}>
+      <Link to="/practice" className="text-xs text-muted transition-colors hover:text-brand-strong">
         ← 返回练习中心
       </Link>
 
@@ -387,12 +390,14 @@ export function PracticeDetailPage() {
           </div>
 
           {error ? (
-            <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-              {error}
-            </p>
+            <div className="mt-4">
+              <Notice tone="error">{error}</Notice>
+            </div>
           ) : null}
           {notice ? (
-            <p className="mt-4 rounded-lg bg-brand-soft px-3 py-2 text-sm text-brand">{notice}</p>
+            <div className="mt-4">
+              <Notice tone="success">{notice}</Notice>
+            </div>
           ) : null}
 
           <div className="mt-6 space-y-4">
@@ -549,18 +554,14 @@ export function PracticeDetailPage() {
                 </div>
               ) : (
                 <div className="space-y-4">
-                  <p className="text-xs text-muted">
-                    进度 {Math.round(session.completion_percent)}%
-                    {session.duration_seconds ? ` · 已用 ${session.duration_seconds} 秒` : ""}
-                  </p>
-                  <div className="h-1.5 w-full rounded-full bg-canvas">
-                    <div
-                      className="h-1.5 rounded-full bg-brand"
-                      style={{
-                        width: `${Math.min(100, Math.max(0, session.completion_percent))}%`,
-                      }}
-                    />
-                  </div>
+                  <ProgressBar
+                    value={session.completion_percent}
+                    label={
+                      session.duration_seconds
+                        ? `进度 · 已用 ${session.duration_seconds} 秒`
+                        : "进度"
+                    }
+                  />
                   <div className="flex flex-wrap gap-2">
                     {status === "pending" ? (
                       <button
@@ -682,8 +683,8 @@ export function PracticeDetailPage() {
                           onClick={() => setWouldRepeat(option.value)}
                           className={
                             wouldRepeat === option.value
-                              ? "rounded-lg bg-brand px-3 py-1.5 text-xs text-white"
-                              : "rounded-lg border border-line px-3 py-1.5 text-xs text-muted"
+                              ? "rounded-lg bg-brand-soft px-3 py-1.5 text-xs font-medium text-brand-strong ring-1 ring-brand/40"
+                              : "rounded-lg border border-line px-3 py-1.5 text-xs text-muted transition-colors hover:border-brand/50 hover:text-ink"
                           }
                         >
                           {option.label}
